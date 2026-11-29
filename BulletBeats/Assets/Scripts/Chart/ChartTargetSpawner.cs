@@ -112,7 +112,7 @@ public class ChartTargetSpawner : MonoBehaviour
     [Tooltip("Every Nth spawned target is a big, indestructible asteroid. 0 = off.")]
     [Min(0)] public int bigEveryN = 16;
     [Tooltip("Seconds a blinking red ! shows where a big asteroid will appear before it does. 0 = no warning.")]
-    [Min(0f)] public float bigWarningSeconds = 3.5f;
+    [Min(0f)] public float bigWarningSeconds = 1.25f;
 
     BigAsteroidWarning warning;
     public float bigScale = 3f;
