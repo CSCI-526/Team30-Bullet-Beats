@@ -1,5 +1,11 @@
 [
   {
+    "id": "2026-11-30-0fa5859",
+    "date": "2026-11-30 11:08 UTC",
+    "sha": "0fa5859",
+    "message": "Merge pull request #220 from CSCI-526/fix/bg-wide-window-and-reload"
+  },
+  {
     "id": "2026-11-30-34107b0",
     "date": "2026-11-30 10:48 UTC",
     "sha": "34107b0",
