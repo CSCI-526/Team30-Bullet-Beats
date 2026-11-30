@@ -4,7 +4,7 @@ using UnityEngine;
 /// <summary>
 /// Draws the <see cref="BasicShield"/>. While the shield is up: a glossy bubble with a cyan-blue-purple
 /// rim, a white shine and a slow colour drift. When it takes a hit: it glows bright white and cracks at the
-/// same time for about a second, then it shatters into glass shards and small pixel sparks
+/// same time for about a second, then it breaks into a few pieces of the bubble and small pixel sparks
 /// (<see cref="ShieldShatter"/>). Everything (textures, shard meshes) is generated here and drawn with
 /// Sprites/Default, which is in the web build, so there are no art files.
 /// The object is a billboard in bubble space: rim radius = 1, x right, y up on screen.
@@ -18,7 +18,7 @@ public class ShieldBubbleFX : MonoBehaviour
     const float TexRim = 0.78f;      // rim radius inside the bubble textures (the rest is outer glow)
     const float RingTexRadius = 0.9f;
     const float PopTime = 0.38f;
-    public const float FlashTime = 0.4f;
+    public const float FlashTime = 0.45f;
     public const int BaseOrder = 20;
 
     static Sprite bubbleSprite, shineSprite, glowSprite, ringSprite, pixelSprite;
@@ -34,6 +34,7 @@ public class ShieldBubbleFX : MonoBehaviour
     float t, popT = 99f;
     Vector2 impact;
     List<Vector2[]> shards;
+    List<List<Vector2[]>> shardEdges;
 
     public static ShieldBubbleFX Create()
     {
@@ -144,7 +145,7 @@ public class ShieldBubbleFX : MonoBehaviour
 
     void Shatter()
     {
-        ShieldShatter.Spawn(transform, shards, impact, bubble.transform.localEulerAngles.z);
+        ShieldShatter.Spawn(transform, shards, shardEdges, impact, bubble.transform.localEulerAngles.z);
         Hide();
     }
 
@@ -207,104 +208,110 @@ public class ShieldBubbleFX : MonoBehaviour
     }
 
     /// <summary>
-    /// Cuts the disc into glass pieces around a point just inside the hit: rays out from it, then a
-    /// jagged ring across the rays, with long outer pieces split once more. Crack lines follow the cuts.
+    /// Plans the break: 5 to 7 jagged cracks run from the hit across the bubble to the rim, with a few
+    /// short side branches. The cracks are also the cut lines, so each piece is a section of the bubble
+    /// between two cracks and the rim.
     /// </summary>
     void BuildCracks()
     {
         shards = new List<Vector2[]>();
-        var rayLines = new List<Vector2[]>();
-        var acrossLines = new List<Vector2[]>();
-        Vector2 p = impact * 0.42f;
-        int rays = Random.Range(8, 11);
-        float step = Mathf.PI * 2f / rays;
-        float start = Random.value * step;
-        var angles = new float[rays + 1];
-        var cuts = new float[rays + 1];
-        for (int i = 0; i < rays; i++)
+        shardEdges = new List<List<Vector2[]>>();
+        var cuts = new List<Vector2[]>();
+        var branches = new List<Vector2[]>();
+        Vector2 p = impact * 0.8f;
+        float hitAngle = Mathf.Atan2(impact.y, impact.x);
+        int count = Random.Range(5, 8);
+        float step = Mathf.PI * 2f / count;
+        float offset = Random.Range(0.3f, 0.7f);
+        var ends = new float[count];
+        for (int i = 0; i < count; i++)
         {
-            angles[i] = start + i * step + Random.Range(-0.28f, 0.28f) * step;
-            cuts[i] = Random.Range(0.4f, 0.62f);
-        }
-        angles[rays] = angles[0] + Mathf.PI * 2f;
-        cuts[rays] = cuts[0];
-
-        for (int i = 0; i < rays; i++)
-        {
-            float a0 = angles[i], a1 = angles[i + 1];
-            int m = Mathf.Max(2, Mathf.CeilToInt((a1 - a0) / 0.16f));
-            var inner = new Vector2[m + 1];
-            var outer = new Vector2[m + 1];
-            for (int k = 0; k <= m; k++)
-            {
-                float f = k / (float)m;
-                float a = Mathf.Lerp(a0, a1, f);
-                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
-                float len = RimDistance(p, d);
-                float cut = Mathf.Lerp(cuts[i], cuts[i + 1], f);
-                if (k > 0 && k < m) cut += Random.Range(-0.05f, 0.05f);
-                inner[k] = p + d * len * cut;
-                outer[k] = p + d * len;
-            }
-
-            var innerPiece = new Vector2[m + 2];
-            innerPiece[0] = p;
-            for (int k = 0; k <= m; k++) innerPiece[k + 1] = inner[k];
-            shards.Add(innerPiece);
-            rayLines.Add(new[] { p, inner[0], outer[0] });
-            acrossLines.Add(inner);
-
-            // Long outer pieces (far from the hit) break once more down the middle.
-            float outerSize = (outer[0] - outer[m]).magnitude;
-            if (m >= 4 && outerSize > 0.75f)
-            {
-                int mid = m / 2;
-                mid = Mathf.Clamp(mid + Random.Range(-1, 2), 1, m - 1);
-                shards.Add(Strip(inner, outer, 0, mid));
-                shards.Add(Strip(inner, outer, mid, m));
-                acrossLines.Add(new[] { inner[mid], Vector2.Lerp(inner[mid], outer[mid], 0.5f) + Random.insideUnitCircle * 0.04f, outer[mid] });
-            }
-            else shards.Add(Strip(inner, outer, 0, m));
+            ends[i] = hitAngle + (i + offset) * step + Random.Range(-0.18f, 0.18f) * step;
+            cuts.Add(JaggedLine(p, new Vector2(Mathf.Cos(ends[i]), Mathf.Sin(ends[i])), 0.06f));
         }
 
-        SetLines(cracksThin, rayLines, 0.022f, 0.075f);
-        SetLines(cracksRing, acrossLines, 0.018f, 0.06f);
+        for (int i = 0; i < count; i++)
+        {
+            Vector2[] a = cuts[i], b = cuts[(i + 1) % count];
+            float a0 = ends[i], a1 = ends[(i + 1) % count];
+            while (a1 <= a0) a1 += Mathf.PI * 2f;
+            var poly = new List<Vector2>(a); // p .. rim
+            int arc = Mathf.Max(2, Mathf.CeilToInt((a1 - a0) / 0.1f));
+            for (int k = 1; k < arc; k++)
+            {
+                float ang = Mathf.Lerp(a0, a1, k / (float)arc);
+                poly.Add(new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)));
+            }
+            for (int k = b.Length - 1; k >= 1; k--) poly.Add(b[k]); // rim .. next to p
+            shards.Add(poly.ToArray());
+            shardEdges.Add(new List<Vector2[]> { a, b });
+        }
+
+        // Side branches off the main cracks, like the glass splitting further.
+        foreach (Vector2[] cut in cuts)
+        {
+            int n = Random.Range(1, 3);
+            for (int k = 0; k < n; k++)
+            {
+                int at = Random.Range(1, cut.Length - 1);
+                Vector2 dir = (cut[at + 1] - cut[at]).normalized;
+                float turn = Random.Range(30f, 60f) * (Random.value < 0.5f ? -1f : 1f);
+                Vector2 bd = Quaternion.Euler(0f, 0f, turn) * dir;
+                Vector2 end = cut[at] + bd * Random.Range(0.14f, 0.3f);
+                if (end.sqrMagnitude > 0.95f * 0.95f) end = end.normalized * 0.95f;
+                branches.Add(JaggedSegment(cut[at], end, 3, 0.03f));
+            }
+        }
+
+        SetMesh(cracksThin, LineMesh(cuts, 0.024f, 0.09f));
+        SetMesh(cracksRing, LineMesh(branches, 0.015f, 0.06f));
     }
 
-    static Vector2[] Strip(Vector2[] inner, Vector2[] outer, int from, int to)
+    /// <summary>A crack from p to the rim in direction (end on the rim), zig-zagging a little.</summary>
+    static Vector2[] JaggedLine(Vector2 p, Vector2 rimPoint, float jag)
     {
-        var poly = new List<Vector2>();
-        for (int k = from; k <= to; k++) poly.Add(inner[k]);
-        for (int k = to; k >= from; k--) poly.Add(outer[k]);
-        return poly.ToArray();
+        float len = (rimPoint - p).magnitude;
+        int segs = Mathf.Max(3, Mathf.CeilToInt(len / 0.14f));
+        return JaggedSegment(p, rimPoint, segs, jag);
     }
 
-    /// <summary>Distance from p (inside the unit circle) along direction d to the rim.</summary>
-    static float RimDistance(Vector2 p, Vector2 d)
+    static Vector2[] JaggedSegment(Vector2 a, Vector2 b, int segs, float jag)
     {
-        float b = Vector2.Dot(p, d);
-        return -b + Mathf.Sqrt(Mathf.Max(0f, b * b - (p.sqrMagnitude - 1f)));
+        var pts = new Vector2[segs + 1];
+        Vector2 side = new Vector2(-(b - a).y, (b - a).x).normalized;
+        for (int k = 0; k <= segs; k++)
+        {
+            float f = k / (float)segs;
+            pts[k] = Vector2.Lerp(a, b, f);
+            if (k > 0 && k < segs) pts[k] += side * Random.Range(-jag, jag);
+        }
+        return pts;
     }
 
-    /// <summary>Bright thin crack lines with a soft cyan glow under them.</summary>
-    static void SetLines(MeshRenderer target, List<Vector2[]> lines, float width, float glowWidth)
+    void SetMesh(MeshRenderer target, Mesh mesh)
+    {
+        MeshFilter mf = target.GetComponent<MeshFilter>();
+        if (mf.sharedMesh != null) Destroy(mf.sharedMesh);
+        mf.sharedMesh = mesh;
+    }
+
+    /// <summary>Bright thin crack lines with a soft glow under them, offset by <paramref name="shift"/>.</summary>
+    public static Mesh LineMesh(List<Vector2[]> lines, float width, float glowWidth, Vector2 shift = default)
     {
         var verts = new List<Vector3>();
         var cols = new List<Color>();
         var tris = new List<int>();
-        var glow = new Color(Cyan.r, Cyan.g, Cyan.b, 0.35f);
-        var core = new Color(0.9f, 0.98f, 1f, 1f);
+        var glow = new Color(0.55f, 0.75f, 1f, 0.4f);
+        var core = new Color(0.95f, 0.97f, 1f, 1f);
         foreach (Vector2[] line in lines)
-            for (int i = 0; i + 1 < line.Length; i++) AddSegment(verts, cols, tris, line[i], line[i + 1], glowWidth, glow);
+            for (int i = 0; i + 1 < line.Length; i++) AddSegment(verts, cols, tris, line[i] - shift, line[i + 1] - shift, glowWidth, glow);
         foreach (Vector2[] line in lines)
-            for (int i = 0; i + 1 < line.Length; i++) AddSegment(verts, cols, tris, line[i], line[i + 1], width, core);
+            for (int i = 0; i + 1 < line.Length; i++) AddSegment(verts, cols, tris, line[i] - shift, line[i + 1] - shift, width, core);
         var mesh = new Mesh { name = "ShieldCracks" };
         mesh.SetVertices(verts);
         mesh.SetColors(cols);
         mesh.SetTriangles(tris, 0);
-        MeshFilter mf = target.GetComponent<MeshFilter>();
-        if (mf.sharedMesh != null) Destroy(mf.sharedMesh);
-        mf.sharedMesh = mesh;
+        return mesh;
     }
 
     static void AddSegment(List<Vector3> verts, List<Color> cols, List<int> tris, Vector2 a, Vector2 b, float width, Color c)
@@ -334,6 +341,9 @@ public class ShieldBubbleFX : MonoBehaviour
 
     public static Material SharedMaterial { get { EnsureArt(); return material; } }
     public static Material AdditiveMaterial { get { EnsureArt(); return additive; } }
+    public static Texture2D BubbleTexture { get { EnsureArt(); return bubbleSprite.texture; } }
+    public static Texture2D ShineTexture { get { EnsureArt(); return shineSprite.texture; } }
+    public static float BubbleTexRim => TexRim;
     public static Sprite GlowSprite { get { EnsureArt(); return glowSprite; } }
     public static Sprite RingSprite { get { EnsureArt(); return ringSprite; } }
     public static Sprite PixelSprite { get { EnsureArt(); return pixelSprite; } }
