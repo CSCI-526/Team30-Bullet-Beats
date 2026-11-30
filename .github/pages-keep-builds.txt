@@ -1,0 +1,9 @@
+# Builds on GitHub Pages that must stay up no matter what (links handed in / shared with others).
+# The deploy (.github/workflows/webgl-pages.yml) never deletes these; every other archived build
+# is deleted once it's more than 4 builds behind the newest, so the site stays under Pages' 1 GB limit.
+# One per line: <build id> <label>. The id is the folder under builds/.
+# https://csci-526.github.io/Team30-Bullet-Beats/builds/<build id>/
+
+2026-10-13-0d48a61 Alpha Progress
+2026-10-20-fcf4257 Alpha
+2026-11-10-5ba5e97 Beta
