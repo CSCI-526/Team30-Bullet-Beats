@@ -32,18 +32,22 @@ public class BigAsteroidWarning : MonoBehaviour
     [Tooltip("Pulses per second. Keep at 3 or below.")]
     [Range(0.2f, 3f)] public float earlyHz = 0.6f;
     [Range(0.2f, 3f)] public float lockHz = 1.4f;
-    [Tooltip("Size of the danger-spot glow, in pixels at 1080p.")]
-    public float spotSize = 170f;
+    [Tooltip("The red \"!\" that replaces the old circle.")]
+    public int fontSize = 140;
+    [Tooltip("Blinks per second for the \"!\". Keep at 3 or below.")]
+    [Range(0.5f, 3f)] public float blinkHz = 2.5f;
+    [Tooltip("Lifts the \"!\" above its spot (pixels at 1080p) so it doesn't hide the ship. 0 = exactly on the spot.")]
+    public float liftPixels = 80f;
 
     static readonly PlayerMovement.Spot[] Spots =
         { PlayerMovement.Spot.Center, PlayerMovement.Spot.Left, PlayerMovement.Spot.Bottom, PlayerMovement.Spot.Right };
 
     readonly List<bool> shown = new List<bool>();
     readonly HashSet<PlayerMovement.Spot> danger = new HashSet<PlayerMovement.Spot>();
-    readonly Dictionary<PlayerMovement.Spot, Image> rings = new Dictionary<PlayerMovement.Spot, Image>();
+    readonly Dictionary<PlayerMovement.Spot, Text> marks = new Dictionary<PlayerMovement.Spot, Text>();
     GameObject canvasObject;
     Image edge;
-    Sprite vignetteSprite, ringSprite;
+    Sprite vignetteSprite;
     PlayerMovement movement;
     float level;   // 0 = off, 0.5 = early, 1 = locked
 
@@ -64,14 +68,7 @@ public class BigAsteroidWarning : MonoBehaviour
             float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.72f, 1f, m)); // red stays near the border
             return t * t;
         });
-        ringSprite = BuildSprite(128, (x, y) =>
-        {
-            float d = Mathf.Sqrt(x * x + y * y);
-            float outer = Mathf.Clamp01((1f - d) * 24f);
-            float inner = Mathf.Clamp01((d - 0.78f) * 24f);
-            return Mathf.Max(Mathf.Min(outer, inner), outer * 0.12f);
-        });
-
+        
         edge = new GameObject("EdgePulse", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
         edge.rectTransform.SetParent(canvasObject.transform, false);
         edge.rectTransform.anchorMin = Vector2.zero;
@@ -81,22 +78,29 @@ public class BigAsteroidWarning : MonoBehaviour
         edge.raycastTarget = false;
         edge.enabled = false;
 
+        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         foreach (PlayerMovement.Spot spot in Spots)
         {
-            var ring = new GameObject("DangerSpot", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-            ring.rectTransform.SetParent(canvasObject.transform, false);
-            ring.rectTransform.sizeDelta = Vector2.one * spotSize;
-            ring.sprite = ringSprite;
-            ring.raycastTarget = false;
-            ring.gameObject.SetActive(false);
-            rings[spot] = ring;
+            var go = new GameObject("DangerMark", typeof(RectTransform), typeof(Text), typeof(Outline));
+            var rect = go.GetComponent<RectTransform>();
+            rect.SetParent(canvasObject.transform, false);
+            rect.sizeDelta = new Vector2(120f, fontSize * 1.3f);
+            var text = go.GetComponent<Text>();
+            text.text = "!";
+            text.font = font;
+            text.fontSize = fontSize;
+            text.fontStyle = FontStyle.Bold;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.raycastTarget = false;
+            go.GetComponent<Outline>().effectDistance = new Vector2(3f, -3f);
+            go.SetActive(false);
+            marks[spot] = text;
         }
     }
 
     void OnDestroy()
     {
         DestroySprite(vignetteSprite);
-        DestroySprite(ringSprite);
         if (canvasObject != null) Destroy(canvasObject);
     }
 
@@ -213,22 +217,28 @@ public class BigAsteroidWarning : MonoBehaviour
     void UpdateSpots(Camera cam, bool locked)
     {
         bool useSpot = mode != CueMode.EdgeOnly && locked && movement != null;
-        float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * lockHz * Mathf.PI * 2f);
+        float blink = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * blinkHz * Mathf.PI * 2f);
+        float scale = Screen.height / 1080f;
+        float pad = fontSize * 0.5f * scale;
         Vector3 bodyOffset = useSpot ? BodyCenter() - movement.transform.position : Vector3.zero;
 
         foreach (PlayerMovement.Spot spot in Spots)
         {
-            Image ring = rings[spot];
+            Text mark = marks[spot];
             bool show = useSpot && danger.Contains(spot);
-            ring.gameObject.SetActive(show);
+            mark.gameObject.SetActive(show);
             if (!show) continue;
 
             Vector3 p = cam.WorldToScreenPoint(movement.WorldPositionOf(spot) + bodyOffset);
-            ring.rectTransform.position = new Vector2(p.x, p.y);
+            float x = Mathf.Clamp(p.x, pad, Mathf.Max(pad, Screen.width - pad));
+            float y = Mathf.Clamp(p.y + liftPixels * scale, pad, Mathf.Max(pad, Screen.height - pad));
+            mark.rectTransform.position = new Vector2(x, y);
+
             Color c = color;
-            c.a = Mathf.Lerp(0.5f, 1f, pulse);
-            ring.color = c;
-            ring.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.92f, 1.08f, pulse);
+            c.a = Mathf.Lerp(0.25f, 1f, blink);
+            mark.color = c;
+            mark.GetComponent<Outline>().effectColor = new Color(0f, 0f, 0f, c.a);
+            mark.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.9f, 1.2f, blink);
         }
     }
 
