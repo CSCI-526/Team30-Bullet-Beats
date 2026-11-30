@@ -18,7 +18,7 @@ public class ShieldBubbleFX : MonoBehaviour
     const float TexRim = 0.78f;      // rim radius inside the bubble textures (the rest is outer glow)
     const float RingTexRadius = 0.9f;
     const float PopTime = 0.38f;
-    public const float FlashTime = 0.6f;
+    public const float FlashTime = 0.45f;
     public const int BaseOrder = 20;
 
     static Sprite bubbleSprite, shineSprite, glowSprite, ringSprite, pixelSprite;
@@ -142,8 +142,8 @@ public class ShieldBubbleFX : MonoBehaviour
         impactGlow.transform.localScale = Vector3.one * (0.4f + 0.25f * grow);
         impactGlow.color = new Color(0.95f, 0.93f, 1f, 0.9f * grow * (1f - Smooth(0.2f, FlashTime, t)));
         // The cracks run out from the hit across the bubble, then split off to the sides.
-        GrowCracks(cracksThin, crackCuts, EaseOut(Mathf.Clamp01(t / 0.35f)), ref shownCuts, 0.024f, 0.09f);
-        GrowCracks(cracksRing, crackBranches, EaseOut(Mathf.Clamp01((t - 0.2f) / 0.25f)), ref shownBranches, 0.015f, 0.06f);
+        GrowCracks(cracksThin, crackCuts, EaseOut(Mathf.Clamp01(t / 0.27f)), ref shownCuts, 0.024f, 0.09f);
+        GrowCracks(cracksRing, crackBranches, EaseOut(Mathf.Clamp01((t - 0.15f) / 0.2f)), ref shownBranches, 0.015f, 0.06f);
         Tint(cracksThin, Color.white);
         Tint(cracksRing, Color.white);
     }

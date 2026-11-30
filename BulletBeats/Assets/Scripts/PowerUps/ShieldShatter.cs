@@ -78,7 +78,7 @@ public class ShieldShatter : MonoBehaviour
                     alphas = alphas.ToArray(),
                     vel = away * Random.Range(0.9f, 1.4f),
                     spin = Random.Range(12f, 40f) * (Random.value < 0.5f ? -1f : 1f),
-                    life = Random.Range(0.6f, 0.72f),
+                    life = Random.Range(0.5f, 0.6f),
                     drag = 1.2f,
                     gravity = 0.8f,
                     grow = Random.Range(0.04f, 0.1f),
