@@ -182,6 +182,7 @@ public class SongProgressBar : MonoBehaviour
         // Hand-made charts fade out and end at their own end time.
         ScriptedLevel scripted = ScriptedLevel.Instance;
         if (scripted != null && scripted.Chart != null && scripted.Chart.endTime > 0f) return scripted.Chart.endTime;
+        if (clock.TimelineIsExternal) return clock.SongLength;
         if (clock.music != null && clock.music.clip != null) return clock.music.clip.length;
         return clock.songLength;
     }

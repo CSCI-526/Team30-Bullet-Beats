@@ -39,6 +39,7 @@ public class RhythmSession : MonoBehaviour
 
     AudioSource musicSource;
     AsteroidChoreography choreography;
+    WrittenSongPlayer writtenSong;
 
     void Awake()
     {
@@ -152,7 +153,20 @@ public class RhythmSession : MonoBehaviour
 
         // Stem levels are driven by AsteroidChoreography at runtime. Skip the spectrum/MIDI chart
         // so the two systems stay independent.
-        if (level != null && !string.IsNullOrEmpty(level.chartJson))
+        if (level != null && level.id == WrittenSongPlayer.LevelId)
+        {
+            writtenSong = gameObject.AddComponent<WrittenSongPlayer>();
+            yield return writtenSong.Load();
+            if (writtenSong.Ready)
+            {
+                bpm = WrittenSongPlayer.Bpm;
+                beatClock.bpm = bpm;
+                notes = writtenSong.BuildChart();
+                chartFromAudio = true;
+                Debug.Log($"RhythmSession: Written Song — {notes.Count} notes, chain {writtenSong.SongEnd:0.0}s.", this);
+            }
+        }
+        else if (level != null && !string.IsNullOrEmpty(level.chartJson))
         {
             ScriptedLevel scripted = spawner.gameObject.AddComponent<ScriptedLevel>();
             if (scripted.Load(ScriptedLevel.ChartName(level.chartJson, ScoreKeeper.SelectedDifficulty), out List<ChartNote> shots) && metronome != null)
@@ -192,6 +206,8 @@ public class RhythmSession : MonoBehaviour
         }
         if (stemsLevel && musicClip != null)
             chartEnd = Mathf.Max(chartEnd, musicClip.length + 2f);
+        if (writtenSong != null && writtenSong.Ready)
+            chartEnd = Mathf.Max(chartEnd, writtenSong.SongEnd + 1.5f);
         beatClock.songLength = chartEnd;
         if (musicClip == null && chartEnd > 0f)
         {
@@ -272,7 +288,10 @@ public class RhythmSession : MonoBehaviour
             beatClock.ResetBeatTracking();
             if (metronome != null) metronome.RewindNotes();
             if (prepared != null) yield return prepared;
-            musicSource.Play();
+            if (writtenSong != null && writtenSong.Ready)
+                writtenSong.Begin(beatClock, muteMusicForDemo ? 0f : musicVolume);
+            else
+                musicSource.Play();
             Debug.Log($"RhythmSession: playing {musicSource.clip.name} (listeners {CountEnabledListeners()}, pause {AudioListener.pause}).", this);
         }
     }

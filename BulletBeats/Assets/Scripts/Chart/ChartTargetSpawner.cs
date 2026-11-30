@@ -112,7 +112,7 @@ public class ChartTargetSpawner : MonoBehaviour
     [Tooltip("Every Nth spawned target is a big, indestructible asteroid. 0 = off.")]
     [Min(0)] public int bigEveryN = 16;
     [Tooltip("Seconds a blinking red ! shows where a big asteroid will appear before it does. 0 = no warning.")]
-    [Min(0f)] public float bigWarningSeconds = 1.25f;
+    [Min(0f)] public float bigWarningSeconds = 3.5f;
 
     BigAsteroidWarning warning;
     public float bigScale = 3f;
@@ -307,6 +307,7 @@ public class ChartTargetSpawner : MonoBehaviour
 
         // Stems are spawning the asteroids (AsteroidChoreography), so the chart is not used.
         if (StemsDriving) return;
+        if (WormholeTransit.InTunnel) return;
 
         // Only spawn when that planet's fly-in actually begins. Notes whose flight
         // would have started before the song are skipped, so the count-in does not
@@ -484,6 +485,20 @@ public class ChartTargetSpawner : MonoBehaviour
         {
             target.MakeTurbo(turboHits, turboHeal, turboScale, turboColor, turboShrinkTo, turboWiden, turboFirstHitDelay, turboWindowScale);
             target.SlowApproach(turboSlow);
+        }
+
+        if (WormholeTransit.CalmFlight)
+        {
+            target.SlowApproach(1f / 0.5f);
+            Color calm = WormholeTransit.Pastel;
+            foreach (Renderer renderer in target.GetComponentsInChildren<Renderer>())
+            {
+                Material mat = renderer.material;
+                Color from = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : mat.color;
+                Color next = Color.Lerp(from, calm, 0.72f);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", next);
+                if (mat.HasProperty("_Color")) mat.SetColor("_Color", next);
+            }
         }
 
         Spawned?.Invoke(target);
