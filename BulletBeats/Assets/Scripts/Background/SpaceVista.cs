@@ -27,6 +27,9 @@ public class SpaceVista : MonoBehaviour
 
     static readonly Theme[] Themes =
     {
+        new Theme { levels = new[] { "cut-it-out" }, folder = "Vista", imageSize = new Vector2(1672f, 941f), focusPx = new Vector2(1050f, 430f),
+            spinningGalaxy = true, asteroidRoad = true, cloudLayers = 12,
+            starA = new Color(0.6f, 0.75f, 1f), starB = Color.white, starC = new Color(0.8f, 0.6f, 1f) },
         new Theme { levels = new[] { "pink-panther" }, folder = "VistaNebula", imageSize = new Vector2(1920f, 1080f), focusPx = new Vector2(1060f, 560f),
             cloudLayers = 12, planets = 4, drifters = false, zoom = 0.3f,
             starA = new Color(0.6f, 0.9f, 1f), starB = Color.white, starC = new Color(1f, 0.7f, 0.6f) },
