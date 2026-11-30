@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// In-game backdrop for Far Out: painted bronze/iron rings, open with gaps, fly toward the camera
@@ -28,6 +29,8 @@ public class RingTunnel : MonoBehaviour
 
     readonly List<Ring> rings = new List<Ring>();
     MeshRenderer skyRenderer;
+    float skyAspect = 16f / 9f;
+    Camera view;
     Renderer starSphere;
     ParticleSystem dust;
     Camera[] cams;
@@ -39,7 +42,21 @@ public class RingTunnel : MonoBehaviour
     Mesh quad;
     static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
+    // Retry, quitting to the menu and song select all reload the scene, which destroys the tunnel.
+    // AfterSceneLoad only runs once per session, so later loads come through sceneLoaded.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Init()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        AutoCreate();
+    }
+
+    static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (mode == LoadSceneMode.Single) AutoCreate();
+    }
+
     static void AutoCreate()
     {
         if (LevelIds.Length == 0 || FindFirstObjectByType<RingTunnel>() != null) return;
@@ -51,6 +68,7 @@ public class RingTunnel : MonoBehaviour
     {
         Camera cam = DisplayCamera.Find();
         if (cam == null) cam = Camera.main;
+        view = cam;
         origin = cam != null ? cam.transform.position : new Vector3(0f, 1f, -100f);
         block = new MaterialPropertyBlock();
         quad = new Mesh
@@ -105,6 +123,7 @@ public class RingTunnel : MonoBehaviour
             }
         }
         if (shown != true) return;
+        FitSky(); // the window can be any shape and can be resized mid-song
         // Other backdrops share the camera and star sphere; keep ours applied while showing.
         if (starSphere != null && starSphere.enabled) starSphere.enabled = false;
         foreach (Camera c in cams)
@@ -177,7 +196,20 @@ public class RingTunnel : MonoBehaviour
         skyRenderer.sharedMaterial = mat;
         skyRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         go.transform.position = origin + new Vector3(0f, 0f, farDistance + 15f);
-        go.transform.localScale = new Vector3(3100f, 3100f * tex.height / tex.width, 1f);
+        skyAspect = (float)tex.width / tex.height;
+        FitSky();
+    }
+
+    // Cover the camera's whole view at the sky's distance, whatever the window's shape, keeping the
+    // image's proportions (cropped, not stretched). Never smaller than the original 3100 wide.
+    void FitSky()
+    {
+        if (skyRenderer == null) return;
+        float fov = view != null ? view.fieldOfView : 60f;
+        float aspect = view != null ? view.aspect : 16f / 9f;
+        float h = 2f * (farDistance + 15f) * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * 1.05f;
+        float width = Mathf.Max(3100f, h * aspect * 1.05f, h * skyAspect);
+        skyRenderer.transform.localScale = new Vector3(width, width / skyAspect, 1f);
     }
 
     // ---------- Thin stars drifting toward the camera ----------
