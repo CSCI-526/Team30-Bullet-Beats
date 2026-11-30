@@ -33,6 +33,9 @@ public class SpaceVista : MonoBehaviour
         new Theme { levels = new[] { "cheat-codes" }, folder = "VistaForest", imageSize = new Vector2(1672f, 941f), focusPx = new Vector2(836f, 470f),
             trees = 3, forestExtras = true, drifters = false, zoom = 0.15f,
             starA = new Color(1f, 0.6f, 0.65f), starB = Color.white, starC = new Color(0.6f, 0.85f, 1f) },
+        new Theme { levels = new[] { "boogie-shoes" }, folder = "VistaFire", imageSize = new Vector2(1864f, 1052f), focusPx = new Vector2(930f, 600f),
+            brightness = 1.2f, cloudLayers = 12, zoom = 0.45f,
+            starA = new Color(1f, 0.75f, 0.55f), starB = Color.white, starC = new Color(0.85f, 0.6f, 1f) },
     };
 
     string[] levelIds;
