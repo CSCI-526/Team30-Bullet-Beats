@@ -61,6 +61,13 @@ jobs:
           name: WebGL
           path: new-build
 
+      # Only the list of builds that must stay up (see the file).
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+          sparse-checkout: .github/pages-keep-builds.txt
+          sparse-checkout-cone-mode: false
+
       - name: Check out gh-pages
         run: |
           if ! git clone --depth 1 --branch gh-pages "$REPO_URL" site; then
@@ -81,7 +88,7 @@ jobs:
       - name: Generate main page
         run: |
           python3 - <<'EOF'
-          import datetime, html, json, os
+          import datetime, html, json, os, shutil
 
           site = "site"
           manifest = os.path.join(site, "builds.json")
@@ -94,14 +101,40 @@ jobs:
               "sha": os.environ["GITHUB_SHA"][:7],
               "message": (os.environ.get("COMMIT_MSG") or "Manual run").splitlines()[0],
           })
+          # Pages sites must stay under 1 GB, so keep only the newest builds plus the ones
+          # listed in .github/pages-keep-builds.txt (links handed in / shared; never deleted).
+          RECENT = 5  # the new build + the 4 before it
+          milestones = []  # (id, label), in file order
+          for line in open("repo/.github/pages-keep-builds.txt"):
+              line = line.split("#", 1)[0].strip()
+              if line:
+                  bid, _, label = line.partition(" ")
+                  milestones.append((bid, label.strip() or bid))
+          keep = {bid for bid, _ in milestones} | {b["id"] for b in builds[:RECENT]}
+          builds_dir = os.path.join(site, "builds")
+          # A milestone that isn't there means a typo in the list: stop before deleting anything.
+          missing = [f"{bid} ({label})" for bid, label in milestones
+                     if not os.path.isdir(os.path.join(builds_dir, bid))]
+          if missing:
+              print(f"::error::Not in gh-pages/builds: {', '.join(missing)}. Fix .github/pages-keep-builds.txt.")
+              raise SystemExit(1)
+          for name in os.listdir(builds_dir):
+              if name not in keep:
+                  shutil.rmtree(os.path.join(builds_dir, name))
+                  print(f"Removed old build {name}")
+          builds = [b for b in builds if b["id"] in keep]
           json.dump(builds, open(manifest, "w"), indent=2)
 
           repo = os.environ["GITHUB_REPOSITORY"]
-          rows = "\n".join(
-              f'<li><a href="builds/{b["id"]}/">{html.escape(b["date"])}</a>'
-              f'<a class="sha" href="https://github.com/{repo}/commit/{b["sha"]}">{b["sha"]}</a>'
-              f'<span>{html.escape(b["message"])}</span></li>'
-              for b in builds)
+          def row(b, title):
+              return (f'<li><a href="builds/{b["id"]}/">{html.escape(title)}</a>'
+                      f'<a class="sha" href="https://github.com/{repo}/commit/{b["sha"]}">{b["sha"]}</a>'
+                      f'<span>{html.escape(b["message"])}</span></li>')
+          by_id = {b["id"]: b for b in builds}
+          milestone_rows = "\n".join(
+              row(by_id.get(bid, {"id": bid, "sha": bid[-7:], "message": ""}), label)
+              for bid, label in milestones)
+          rows = "\n".join(row(b, b["date"]) for b in builds[:RECENT])
 
           page = f"""<!doctype html>
           <html lang="en"><head><meta charset="utf-8">
@@ -122,7 +155,11 @@ jobs:
           <body><main>
           <h1>Bullet Beats</h1>
           <p><a class="play" href="latest/">Play latest build</a></p>
-          <h2>All builds</h2>
+          <h2>Milestones</h2>
+          <ul>
+          {milestone_rows}
+          </ul>
+          <h2>Recent builds</h2>
           <ul>
           {rows}
           </ul>
