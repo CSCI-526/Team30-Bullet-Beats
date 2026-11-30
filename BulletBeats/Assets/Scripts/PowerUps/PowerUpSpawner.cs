@@ -24,6 +24,8 @@ public class PowerUpSpawner : MonoBehaviour
     [Range(0f, 1f)] public float bombChance = 0.25f;
     [Tooltip("Chance a spawn that isn't a bomb is slow motion instead of a shield.")]
     [Range(0f, 1f)] public float slowMoChance = 0.35f;
+    [Tooltip("Off skips the blue slow-motion star. Written Song turns this off for the whole level.")]
+    public bool allowSlowMo = true;
 
     [Header("Stars")]
     [FormerlySerializedAs("movingShieldColor")]
@@ -51,11 +53,22 @@ public class PowerUpSpawner : MonoBehaviour
         BeatClock clock = BeatClock.Instance;
         if (clock != null && !clock.IsMusicPlaying) return;
         if (live != null) return;
+        // Written Song: no stars while wormhole stands are up or the ship is in the tunnel
+        // (they can't be collected there and leftover stars look confusing).
+        if (WrittenSongPlayer.HoldPickups || WormholeTransit.InTunnel) return;
 
         timer -= Time.deltaTime;
         if (timer > 0f) return;
         timer = spawnInterval;
         SpawnOne();
+    }
+
+    /// <summary>Removes the star currently out, if any.</summary>
+    public void ClearLive()
+    {
+        if (live == null) return;
+        Destroy(live.gameObject);
+        live = null;
     }
 
     void SpawnOne()
@@ -71,7 +84,7 @@ public class PowerUpSpawner : MonoBehaviour
             return;
         }
 
-        bool canSlowMo = ship.TryGetComponent(out SlowMo slowMo) && !slowMo.Active
+        bool canSlowMo = allowSlowMo && ship.TryGetComponent(out SlowMo slowMo) && !slowMo.Active
             && (slowMoPrefab != null || shieldPrefab != null);
         bool canShield = shieldPrefab != null && ship.TryGetComponent(out BasicShield shield) && !shield.Active;
 

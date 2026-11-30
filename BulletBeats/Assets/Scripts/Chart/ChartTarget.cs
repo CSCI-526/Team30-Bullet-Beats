@@ -398,7 +398,7 @@ public class ChartTarget : MonoBehaviour, IShootable
 
         lastPosition = transform.position;
         transform.position = Vector3.LerpUnclamped(spawnPoint, hitPoint, Mathf.Max(0f, travel));
-        transform.Rotate(spinAxis, spinSpeed * Time.deltaTime, Space.World);
+        transform.Rotate(spinAxis, spinSpeed * SkyFlight.Speed * Time.deltaTime, Space.World);
         UpdateLockOn(songTime);
         if (isBig) PulseWarning(songTime);
 
