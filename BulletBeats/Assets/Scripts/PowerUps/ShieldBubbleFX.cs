@@ -18,7 +18,7 @@ public class ShieldBubbleFX : MonoBehaviour
     const float TexRim = 0.78f;      // rim radius inside the bubble textures (the rest is outer glow)
     const float RingTexRadius = 0.9f;
     const float PopTime = 0.38f;
-    public const float FlashTime = 0.45f;
+    public const float FlashTime = 0.6f;
     public const int BaseOrder = 20;
 
     static Sprite bubbleSprite, shineSprite, glowSprite, ringSprite, pixelSprite;
@@ -35,6 +35,8 @@ public class ShieldBubbleFX : MonoBehaviour
     Vector2 impact;
     List<Vector2[]> shards;
     List<List<Vector2[]>> shardEdges;
+    List<Vector2[]> crackCuts, crackBranches;
+    float shownCuts = -1f, shownBranches = -1f;
 
     public static ShieldBubbleFX Create()
     {
@@ -139,8 +141,11 @@ public class ShieldBubbleFX : MonoBehaviour
         float grow = EaseOut(Mathf.Clamp01(t / 0.06f));
         impactGlow.transform.localScale = Vector3.one * (0.4f + 0.25f * grow);
         impactGlow.color = new Color(0.95f, 0.93f, 1f, 0.9f * grow * (1f - Smooth(0.2f, FlashTime, t)));
-        Tint(cracksThin, new Color(1f, 1f, 1f, Smooth(0.02f, 0.1f, t)));
-        Tint(cracksRing, new Color(1f, 1f, 1f, Smooth(0.06f, 0.15f, t)));
+        // The cracks run out from the hit across the bubble, then split off to the sides.
+        GrowCracks(cracksThin, crackCuts, EaseOut(Mathf.Clamp01(t / 0.35f)), ref shownCuts, 0.024f, 0.09f);
+        GrowCracks(cracksRing, crackBranches, EaseOut(Mathf.Clamp01((t - 0.2f) / 0.25f)), ref shownBranches, 0.015f, 0.06f);
+        Tint(cracksThin, Color.white);
+        Tint(cracksRing, Color.white);
     }
 
     void Shatter()
@@ -263,8 +268,11 @@ public class ShieldBubbleFX : MonoBehaviour
             }
         }
 
-        SetMesh(cracksThin, LineMesh(cuts, 0.024f, 0.09f));
-        SetMesh(cracksRing, LineMesh(branches, 0.015f, 0.06f));
+        crackCuts = cuts;
+        crackBranches = branches;
+        shownCuts = shownBranches = -1f;
+        GrowCracks(cracksThin, crackCuts, 0f, ref shownCuts, 0.024f, 0.09f);
+        GrowCracks(cracksRing, crackBranches, 0f, ref shownBranches, 0.015f, 0.06f);
     }
 
     /// <summary>A crack from p to the rim in direction (end on the rim), zig-zagging a little.</summary>
@@ -286,6 +294,29 @@ public class ShieldBubbleFX : MonoBehaviour
             if (k > 0 && k < segs) pts[k] += side * Random.Range(-jag, jag);
         }
         return pts;
+    }
+
+    /// <summary>Shows each crack line up to <paramref name="amount"/> (0 to 1) of its length.</summary>
+    void GrowCracks(MeshRenderer target, List<Vector2[]> lines, float amount, ref float shown, float width, float glowWidth)
+    {
+        if (lines == null || Mathf.Abs(amount - shown) < 0.01f) return;
+        shown = amount;
+        var cut = new List<Vector2[]>(lines.Count);
+        foreach (Vector2[] line in lines)
+        {
+            float total = 0f;
+            for (int i = 0; i + 1 < line.Length; i++) total += (line[i + 1] - line[i]).magnitude;
+            float left = total * amount;
+            var pts = new List<Vector2> { line[0] };
+            for (int i = 0; i + 1 < line.Length && left > 0f; i++)
+            {
+                float seg = (line[i + 1] - line[i]).magnitude;
+                pts.Add(seg <= left ? line[i + 1] : Vector2.Lerp(line[i], line[i + 1], left / seg));
+                left -= seg;
+            }
+            if (pts.Count > 1) cut.Add(pts.ToArray());
+        }
+        SetMesh(target, LineMesh(cut, width, glowWidth));
     }
 
     void SetMesh(MeshRenderer target, Mesh mesh)
