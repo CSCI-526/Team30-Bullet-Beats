@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// In-game backdrop: a rich blue/purple space scene (planets, spiral galaxy, nebula) that slowly
@@ -60,6 +61,7 @@ public class SpaceVista : MonoBehaviour
 
     // Point the scene zooms toward (the spiral galaxy core), in image UV offset from the center.
 
+    Camera view;
     Camera[] cams;
     CameraClearFlags[] camFlags;
     Color[] camColors;
@@ -99,7 +101,21 @@ public class SpaceVista : MonoBehaviour
     ParticleSystem beltTrails;
     float shownSince, nextSprite;
 
+    // Retry, quitting to the menu and song select all reload the scene, which destroys the backdrops.
+    // AfterSceneLoad only runs once per session, so later loads come through sceneLoaded.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Init()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+        AutoCreate();
+    }
+
+    static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (mode == LoadSceneMode.Single) AutoCreate();
+    }
+
     static void AutoCreate()
     {
         if (FindFirstObjectByType<SpaceVista>() != null) return;
@@ -121,6 +137,7 @@ public class SpaceVista : MonoBehaviour
     {
         Camera cam = DisplayCamera.Find();
         if (cam == null) cam = Camera.main;
+        view = cam;
         origin = cam != null ? cam.transform.position : new Vector3(0f, 1f, -100f);
 
         GameObject stars = GameObject.Find("skysphere");
@@ -177,6 +194,7 @@ public class SpaceVista : MonoBehaviour
         float s = 1f + zoomAmount * (1f - (1f - p) * (1f - p));
         if (sky != null)
         {
+            FitSky(); // the window can be any shape and can be resized mid-song
             sky.localScale = new Vector3(skySize.x * s, skySize.y * s, 1f);
             sky.position = origin + new Vector3(Focus.x * skySize.x * (1f - s), Focus.y * skySize.y * (1f - s), distance);
             sky.rotation = Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time * 0.05f) * 1.5f);
@@ -261,13 +279,21 @@ public class SpaceVista : MonoBehaviour
         var mat = new Material(spriteBase) { mainTexture = tex };
         mat.SetTexture("_BaseMap", tex);
         mat.SetColor("_BaseColor", new Color(brightness, brightness, brightness, 1f));
-        // Fill the view at this distance (60° vertical FOV) with a little margin for the sway.
-        float h = 2f * distance * Mathf.Tan(30f * Mathf.Deg2Rad) * 1.08f;
-        skySize = new Vector2(Mathf.Max(h * Aspect, h * 16f / 9f * 1.05f), 0f);
-        skySize.y = skySize.x / Aspect;
+        FitSky();
         sky = Quad("VistaSky", mat).transform;
         sky.position = origin + new Vector3(0f, 0f, distance);
         sky.localScale = new Vector3(skySize.x, skySize.y, 1f);
+    }
+
+    // Cover the camera's whole view at this distance, whatever the window's shape, with a little
+    // margin for the sway. Keeps the image's own proportions, so it is cropped rather than stretched.
+    void FitSky()
+    {
+        float fov = view != null ? view.fieldOfView : 60f;
+        float aspect = view != null ? view.aspect : 16f / 9f;
+        float h = 2f * distance * Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * 1.08f;
+        skySize.x = Mathf.Max(h * aspect * 1.05f, h * Aspect);
+        skySize.y = skySize.x / Aspect;
     }
 
     void BuildGalaxy()
