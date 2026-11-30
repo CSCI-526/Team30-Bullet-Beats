@@ -3,8 +3,8 @@ using UnityEngine;
 
 /// <summary>
 /// Draws the <see cref="BasicShield"/>. While the shield is up: a glossy bubble with a cyan-blue-purple
-/// rim, a white shine and a slow colour drift. When it takes a hit: a bright white flash with spikes and
-/// cracks for about a second, then it shatters into glass shards and small pixel sparks
+/// rim, a white shine and a slow colour drift. When it takes a hit: it glows bright white and cracks at the
+/// same time for about a second, then it shatters into glass shards and small pixel sparks
 /// (<see cref="ShieldShatter"/>). Everything (textures, shard meshes) is generated here and drawn with
 /// Sprites/Default, which is in the web build, so there are no art files.
 /// The object is a billboard in bubble space: rim radius = 1, x right, y up on screen.
@@ -21,17 +21,17 @@ public class ShieldBubbleFX : MonoBehaviour
     public const float FlashTime = 0.9f;
     public const int BaseOrder = 20;
 
-    static Sprite bubbleSprite, shineSprite, glowSprite, starSprite, ringSprite, pixelSprite;
+    static Sprite bubbleSprite, shineSprite, glowSprite, ringSprite, pixelSprite;
     static Material material, additive;
 
     Transform body;
-    SpriteRenderer bubble, bubbleLight, shine, whiteGlow, impactStar, impactGlow, ring;
-    MeshRenderer spikes, cracksThin, cracksRing;
+    SpriteRenderer bubble, bubbleLight, shine, whiteGlow, impactGlow, ring;
+    MeshRenderer cracksThin, cracksRing;
     readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
 
     enum State { Up, Flashing, Hidden }
     State state = State.Hidden;
-    float t, popT = 99f, spikeSpin;
+    float t, popT = 99f;
     Vector2 impact;
     List<Vector2[]> shards;
 
@@ -73,8 +73,7 @@ public class ShieldBubbleFX : MonoBehaviour
         bubble.enabled = shine.enabled = true;
         ring.enabled = false;
         BuildCracks();
-        BuildSpikes();
-        impactStar.transform.localPosition = impactGlow.transform.localPosition = (Vector3)(impact * 0.98f);
+        impactGlow.transform.localPosition = (Vector3)(impact * 0.8f);
         SetFlashParts(true);
         AnimateFlash();
     }
@@ -135,23 +134,12 @@ public class ShieldBubbleFX : MonoBehaviour
         bubble.color = shine.color = Color.white;
         bubbleLight.color = new Color(1f, 1f, 1f, 0.5f + 0.5f * glowA);
 
-        float grow = EaseOut(Mathf.Clamp01(t / 0.09f));
-        float spikeFade = 1f - Smooth(0.35f, 0.8f, t);
-        spikeSpin += FxDelta() * 18f;
-        spikes.transform.localRotation = Quaternion.Euler(0f, 0f, spikeSpin);
-        spikes.transform.localScale = Vector3.one * Mathf.Lerp(0.85f, 1f, grow);
-        Tint(spikes, new Color(1f, 1f, 1f, grow * spikeFade));
-
-        float starScale = t < 0.07f ? 1.5f * EaseOut(t / 0.07f) : Mathf.Lerp(1.5f, 0.8f, (t - 0.07f) / (FlashTime - 0.07f));
-        impactStar.transform.localScale = Vector3.one * starScale;
-        impactStar.transform.localRotation = Quaternion.Euler(0f, 0f, 12f + t * 35f);
-        impactStar.color = new Color(1f, 1f, 1f, 1f - Smooth(0.45f, FlashTime, t));
-        impactGlow.transform.localScale = Vector3.one * (0.45f + 0.3f * grow);
-        impactGlow.color = new Color(0.92f, 0.9f, 1f, 0.95f * (1f - Smooth(0.1f, 0.6f, t)));
-
-        // Cracks run out from the hit, then across.
-        Tint(cracksThin, new Color(1f, 1f, 1f, Smooth(0.28f, 0.4f, t)));
-        Tint(cracksRing, new Color(1f, 1f, 1f, Smooth(0.5f, 0.62f, t)));
+        // A soft bright glow where it was hit, and the cracks spread at the same time.
+        float grow = EaseOut(Mathf.Clamp01(t / 0.1f));
+        impactGlow.transform.localScale = Vector3.one * (0.4f + 0.25f * grow);
+        impactGlow.color = new Color(0.95f, 0.93f, 1f, 0.9f * grow * (1f - Smooth(0.35f, FlashTime, t)));
+        Tint(cracksThin, new Color(1f, 1f, 1f, Smooth(0.03f, 0.16f, t)));
+        Tint(cracksRing, new Color(1f, 1f, 1f, Smooth(0.1f, 0.24f, t)));
     }
 
     void Shatter()
@@ -162,8 +150,8 @@ public class ShieldBubbleFX : MonoBehaviour
 
     void SetFlashParts(bool on)
     {
-        whiteGlow.enabled = impactStar.enabled = impactGlow.enabled = on;
-        spikes.enabled = cracksThin.enabled = cracksRing.enabled = on;
+        whiteGlow.enabled = impactGlow.enabled = on;
+        cracksThin.enabled = cracksRing.enabled = on;
         if (on) ring.enabled = false;
     }
 
@@ -180,9 +168,7 @@ public class ShieldBubbleFX : MonoBehaviour
         ring = MakeSprite("PopRing", ringSprite, 4, 1f / RingTexRadius, true);
         cracksThin = MakeMesh("Cracks", 5);
         cracksRing = MakeMesh("CracksAcross", 5);
-        spikes = MakeMesh("Spikes", 6);
         impactGlow = MakeSprite("ImpactGlow", glowSprite, 7, 1f, true);
-        impactStar = MakeSprite("ImpactStar", starSprite, 8, 1f, true);
         SetFlashParts(false);
         ring.enabled = false;
     }
@@ -337,40 +323,6 @@ public class ShieldBubbleFX : MonoBehaviour
         tris.AddRange(new[] { i, i + 2, i + 3, i, i + 3, i + 1, i, i + 1, i + 5, i, i + 5, i + 4 });
     }
 
-    /// <summary>Thin white spikes shooting out from the rim, like a lens flare.</summary>
-    void BuildSpikes()
-    {
-        var verts = new List<Vector3>();
-        var cols = new List<Color>();
-        var tris = new List<int>();
-        int count = Random.Range(11, 15);
-        for (int i = 0; i < count; i++)
-        {
-            float a = (i + Random.Range(-0.35f, 0.35f)) / count * Mathf.PI * 2f;
-            // longer spikes near the hit
-            var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
-            float near = Mathf.Clamp01(Vector2.Dot(d, impact) * 0.5f + 0.5f);
-            float len = Random.Range(0.18f, 0.42f) + near * near * 0.35f;
-            float half = Random.Range(0.035f, 0.06f);
-            var side = new Vector2(-d.y, d.x) * half;
-            int k = verts.Count;
-            verts.Add(d * 0.9f + side);
-            verts.Add(d * 0.9f - side);
-            verts.Add(d * (1f + len));
-            var baseCol = new Color(0.95f, 0.93f, 1f, 0.95f);
-            cols.Add(baseCol); cols.Add(baseCol); cols.Add(new Color(0.85f, 0.8f, 1f, 0f));
-            tris.Add(k); tris.Add(k + 1); tris.Add(k + 2);
-        }
-        var mesh = new Mesh { name = "ShieldSpikes" };
-        mesh.SetVertices(verts);
-        mesh.SetColors(cols);
-        mesh.SetTriangles(tris, 0);
-        MeshFilter mf = spikes.GetComponent<MeshFilter>();
-        if (mf.sharedMesh != null) Destroy(mf.sharedMesh);
-        mf.sharedMesh = mesh;
-        spikeSpin = Random.Range(0f, 360f);
-    }
-
     // ---------------------------------------------------------------- shared art
 
     /// <summary>The rim colour at a direction: cyan top-left, blue, purple bottom-right.</summary>
@@ -400,7 +352,6 @@ public class ShieldBubbleFX : MonoBehaviour
         bubbleSprite = MakeSprite(512, BubblePixel, "ShieldBubble");
         shineSprite = MakeSprite(256, ShinePixel, "ShieldShine");
         glowSprite = MakeSprite(128, GlowPixel, "ShieldGlow");
-        starSprite = MakeSprite(256, StarPixel, "ShieldStar");
         ringSprite = MakeSprite(256, RingPixel, "ShieldRing");
 
         var px = new Texture2D(4, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "ShieldPixel" };
@@ -485,25 +436,6 @@ public class ShieldBubbleFX : MonoBehaviour
         float r2 = u * u + v * v;
         float a = Mathf.Clamp01((Mathf.Exp(-4f * r2) - Mathf.Exp(-4f)) / (1f - Mathf.Exp(-4f)));
         return new Color(1f, 1f, 1f, a);
-    }
-
-    static Color StarPixel(float u, float v)
-    {
-        float r = Mathf.Sqrt(u * u + v * v);
-        float a = Mathf.Exp(-(r * r) / (0.09f * 0.09f)) + 0.45f * Mathf.Exp(-(r * r) / (0.26f * 0.26f));
-        a += Ray(Mathf.Abs(u), Mathf.Abs(v), 1f, 0.03f) + Ray(Mathf.Abs(v), Mathf.Abs(u), 1f, 0.03f);
-        float du = (u + v) * 0.7071f, dv = (u - v) * 0.7071f;
-        a += 0.8f * (Ray(Mathf.Abs(du), Mathf.Abs(dv), 0.55f, 0.018f) + Ray(Mathf.Abs(dv), Mathf.Abs(du), 0.55f, 0.018f));
-        Color col = Color.Lerp(Color.white, new Color(0.82f, 0.78f, 1f), Mathf.Clamp01(r * 1.2f));
-        col.a = Mathf.Clamp01(a);
-        return col;
-    }
-
-    static float Ray(float along, float across, float length, float width)
-    {
-        float f = Mathf.Clamp01(1f - along / length);
-        float w = width * f + 0.003f;
-        return Mathf.Exp(-(across * across) / (w * w)) * f * f;
     }
 
     static Color RingPixel(float u, float v)
