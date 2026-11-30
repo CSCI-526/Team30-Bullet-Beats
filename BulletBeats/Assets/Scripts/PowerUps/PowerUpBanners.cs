@@ -10,7 +10,7 @@ using UnityEngine.UI;
 /// </summary>
 public class PowerUpBanners : MonoBehaviour
 {
-    public Color shieldColor = new Color(0.62f, 0.36f, 1f);
+    public Color shieldColor = new Color(0.75f, 0.5f, 1f);
     public Color freezeColor = new Color(0.25f, 0.65f, 1f);
     public Color bombColor = new Color(1f, 0.42f, 0.15f);
     [Tooltip("Seconds the BOMB tab shows after the bomb is collected.")]

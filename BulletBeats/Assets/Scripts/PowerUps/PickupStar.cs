@@ -6,7 +6,8 @@ using UnityEngine;
 /// in from the middle of the screen to a W/A/S/D spot so it lands on a beat, with a shrinking ring
 /// for the last beat like an asteroid's. It can't be shot while flying (it crosses the middle of the
 /// screen, where the player aims at asteroids). The flight runs on <see cref="BeatClock.SongTime"/>,
-/// so slow motion slows it too. Built from code, so it needs no art assets.
+/// so slow motion slows it too. Each kind shows a 3D <see cref="PowerUpModel"/> (bomb orb, shield,
+/// freeze crystal); without the gem material it falls back to a star built from code.
 /// </summary>
 [RequireComponent(typeof(PowerUpPickup))]
 public class PickupStar : MonoBehaviour
@@ -20,6 +21,7 @@ public class PickupStar : MonoBehaviour
 
     Color color = Color.white;
     Transform star, glow;
+    bool isModel;
     LineRenderer ring;
     float pulseSeed;
 
@@ -36,15 +38,25 @@ public class PickupStar : MonoBehaviour
     /// <summary>Hides the prefab's mesh and shows a star of this color instead.</summary>
     public void Init(Color starColor)
     {
+        PowerUpPickup.Kind kind = GetComponent<PowerUpPickup>().kind;
+        // The shield pickup wears the same colour as the shield bubble it gives.
+        PlayerHealth ship = PlayerHealth.Instance;
+        if (kind == PowerUpPickup.Kind.Shield && ship != null && ship.TryGetComponent(out BasicShield shield))
+            starColor = new Color(shield.ringColor.r, shield.ringColor.g, shield.ringColor.b, 1f);
         color = starColor;
         foreach (Renderer r in GetComponents<Renderer>()) r.enabled = false;
         pulseSeed = Random.value * 10f;
 
-        star = NewChild("Star", StarMesh(), Color.white, 3001).transform;
-        star.localScale = Vector3.one * starRadius;
-        TintStar();
+        star = PowerUpModel.Build(transform, kind, color, starRadius * ModelSize(kind));
+        isModel = star != null;
+        if (!isModel)
+        {
+            star = NewChild("Star", StarMesh(), Color.white, 3001).transform;
+            star.localScale = Vector3.one * starRadius;
+            TintStar();
+        }
 
-        glow = NewChild("Glow", QuadMesh(), new Color(color.r, color.g, color.b, 0.55f), 3000).transform;
+        glow = NewChild("Glow", QuadMesh(), new Color(color.r, color.g, color.b, isModel ? 0.4f : 0.55f), 3000).transform;
         glow.GetComponent<MeshRenderer>().sharedMaterial.mainTexture = GlowTexture();
     }
 
@@ -108,8 +120,22 @@ public class PickupStar : MonoBehaviour
         // Face the player and turn flat (the pickup's own spin would show the star edge-on),
         // with a slight wobble so its facets catch the eye.
         float t = Time.unscaledTime + pulseSeed;
-        star.rotation = facing * Quaternion.Euler(Mathf.Sin(t * 2f) * 18f, Mathf.Cos(t * 1.7f) * 18f, t * 70f);
+        if (isModel)
+        {
+            // Upright 3D model: a wide sway so its depth and facets show, plus a bob; parts spin on their own.
+            star.rotation = facing * Quaternion.Euler(Mathf.Sin(t * 1.1f) * 12f, Mathf.Sin(t * 0.9f) * 32f, Mathf.Sin(t * 1.7f) * 6f);
+            star.localPosition = Vector3.up * Mathf.Sin(t * 2.2f) * starRadius * 0.12f;
+        }
+        else
+            star.rotation = facing * Quaternion.Euler(Mathf.Sin(t * 2f) * 18f, Mathf.Cos(t * 1.7f) * 18f, t * 70f);
     }
+
+    static float ModelSize(PowerUpPickup.Kind kind) => kind switch
+    {
+        PowerUpPickup.Kind.Bomb => 1.05f,
+        PowerUpPickup.Kind.SlowMo => 0.8f,
+        _ => 0.95f
+    };
 
     void OnDestroy()
     {
