@@ -62,8 +62,9 @@ public class ShipDamageFlash : MonoBehaviour
         SetFaded(false);
     }
 
-    void OnDamaged(int _)
+    void OnDamaged(int amount)
     {
+        if (amount <= 0) return; // the shield took it; its own break effect plays instead
         flashStart = Time.time;
         glitchUntil = health.Health == 2 || health.Health == 1 ? Time.time + hitFlashTime + twoLivesGlitchTime : float.NegativeInfinity;
     }

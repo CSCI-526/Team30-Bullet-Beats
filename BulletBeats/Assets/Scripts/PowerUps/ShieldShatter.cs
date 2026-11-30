@@ -22,7 +22,9 @@ public class ShieldShatter : MonoBehaviour
 
     readonly List<Piece> pieces = new List<Piece>();
     readonly List<Mesh> meshes = new List<Mesh>();
-    readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+    MaterialPropertyBlock block;
+
+    void Awake() => block = new MaterialPropertyBlock();
     SpriteRenderer burst;
     float age, end;
 

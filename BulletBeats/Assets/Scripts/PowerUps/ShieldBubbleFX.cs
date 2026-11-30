@@ -27,7 +27,7 @@ public class ShieldBubbleFX : MonoBehaviour
     Transform body;
     SpriteRenderer bubble, bubbleLight, shine, whiteGlow, impactGlow, ring;
     MeshRenderer cracksThin, cracksRing;
-    readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+    MaterialPropertyBlock block;
 
     enum State { Up, Flashing, Hidden }
     State state = State.Hidden;
@@ -207,6 +207,7 @@ public class ShieldBubbleFX : MonoBehaviour
 
     void Tint(Renderer r, Color c)
     {
+        if (block == null) block = new MaterialPropertyBlock();
         r.GetPropertyBlock(block);
         block.SetColor("_Color", c);
         r.SetPropertyBlock(block);
