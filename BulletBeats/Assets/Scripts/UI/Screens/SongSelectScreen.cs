@@ -140,10 +140,10 @@ public class SongSelectScreen : UIScreen
 
     void BuildDetails()
     {
-        details = PixelPanel.Create(Content, new Vector2(820f, 700f), new Vector2(390f, -70f), "Details");
+        details = PixelPanel.Create(Content, new Vector2(820f, 630f), new Vector2(390f, -25f), "Details");
 
         // Song cover (Resources/UI/Art/cover_<song id>.png, square) in a pixel frame; the equalizer shows if a song has none.
-        RectTransform art = PixelPanel.Create(details, new Vector2(270f, 270f), new Vector2(0f, 180f), "SongArt");
+        RectTransform art = PixelPanel.Create(details, new Vector2(270f, 270f), new Vector2(0f, 135f), "SongArt");
         coverBars = PixelArt.IconImage(art, PixelArt.Icon.Equalizer, 150f, UITheme.ElectricCyan);
         coverBars.rectTransform.anchoredPosition = Vector2.zero;
         cover = new GameObject("Cover", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
@@ -154,26 +154,26 @@ public class SongSelectScreen : UIScreen
 
         detailTitle = UITheme.Text(details, "", 50f, UITheme.White);
         detailTitle.rectTransform.sizeDelta = new Vector2(760f, 70f);
-        detailTitle.rectTransform.anchoredPosition = new Vector2(0f, 0f);
+        detailTitle.rectTransform.anchoredPosition = new Vector2(0f, -45f);
         detailTitle.enableAutoSizing = true;
         detailTitle.fontSizeMin = 28f;
         detailTitle.fontSizeMax = 50f;
 
         detailBest = UITheme.Text(details, "", 26f, UITheme.AccentYellow, display: false);
         detailBest.rectTransform.sizeDelta = new Vector2(760f, 40f);
-        detailBest.rectTransform.anchoredPosition = new Vector2(0f, -55f);
+        detailBest.rectTransform.anchoredPosition = new Vector2(0f, -100f);
 
         TextMeshProUGUI label = UITheme.Text(details, "DIFFICULTY", 26f, UITheme.MutedGrey);
         label.rectTransform.sizeDelta = new Vector2(760f, 40f);
-        label.rectTransform.anchoredPosition = new Vector2(0f, -115f);
+        label.rectTransform.anchoredPosition = new Vector2(0f, -160f);
 
         string[] names = { "EASY", "MEDIUM", "HARD" };
         for (int i = 0; i < 3; i++)
         {
             int d = i;
             difficultyButtons[i] = PixelButton.Create(details, names[i], () => StartWith(d),
-                UITheme.ButtonStyle.Secondary, 230f, 80f, -185f, 30f);
-            ((RectTransform)difficultyButtons[i].transform).anchoredPosition = new Vector2(-245f + 245f * i, -185f);
+                UITheme.ButtonStyle.Secondary, 230f, 80f, -230f, 30f);
+            ((RectTransform)difficultyButtons[i].transform).anchoredPosition = new Vector2(-245f + 245f * i, -230f);
             difficultyButtons[i].Button.navigation = new Navigation { mode = Navigation.Mode.None };
         }
 
