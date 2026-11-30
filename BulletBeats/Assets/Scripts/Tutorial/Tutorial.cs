@@ -10,13 +10,15 @@ using UnityEngine.UI;
 /// cue and the player can act right away; the step moves on by itself once the player has really done
 /// it, and stays (trying again) until then. There are no Continue buttons: a quick NICE! (or a line about
 /// what just happened) shows between steps.
+/// Before each new thing a big card shows in the middle over the frozen, blurred game (<see cref="TutorialCard"/>).
 /// Steps, each with a big title and one line under it:
 /// shoot (<see cref="shotsNeeded"/> good shots; SHOOT NOW shows when the brackets turn gold, which is PERFECT),
-/// an orange asteroid (two shots, one on each gold bracket),
+/// an orange asteroid (two shots, one on each gold bracket; the hearts glow and the lives it adds fly to them),
 /// move (W A S D, acted out by a see-through ghost ship while the player can already move; passes only on a move),
 /// avoid a big red asteroid (a red ! warns first, the ghost shows the way the first time),
-/// the power-ups one at a time, each collected and then shown working: the Shield takes a hit, Freeze slows a
-/// stream of asteroids, the Bomb clears a cluster,
+/// the power-ups one at a time, each collected and then shown working, with a line popping up in the middle:
+/// the Shield takes a fast hit (YOU WERE PROTECTED), Freeze slows time so two asteroids can be shot
+/// (TIME SLOWS), the Bomb clears a cluster (EVERYTHING DESTROYED),
 /// then a short look at the HUD (lives, score, song progress) with the controls left on.
 /// Then straight into the first level on Easy, which shows its own intro card and count-in. The ship can't die here.
 /// Only players who finished the tutorial before can skip it (Skip button or ESC), and only in the first
@@ -54,12 +56,16 @@ public class Tutorial : MonoBehaviour
     public float niceSeconds = 0.6f;
     [Tooltip("Real seconds a power-up's result line (BLOCKED!, FROZEN!, BOOM!) stays up.")]
     public float resultSeconds = 1.2f;
-    [Tooltip("Real seconds Freeze runs before the tutorial moves on, so the slow-down is easy to see.")]
-    public float freezeShowSeconds = 1.8f;
     [Tooltip("Real seconds each HUD stop (lives, score, song progress) stays up.")]
     public float hudStopSeconds = 2.2f;
     [Tooltip("Seconds a power-up star takes to fly in to its spot. Quicker than in a level, so nobody waits on it.")]
     public float starFlySeconds = 1f;
+    [Tooltip("Real seconds a big centre card stays up when its text is short.")]
+    public float cardSeconds = 2.5f;
+    [Tooltip("Real seconds a big centre card stays up when its text is longer.")]
+    public float longCardSeconds = 3f;
+    [Tooltip("Real seconds of play before a card shows, so the scene (or the new asteroid) is seen first.")]
+    public float cardLeadSeconds = 1f;
     [Tooltip("Returning players see Skip (and ESC skips) only for this many real seconds at the start.")]
     public float skipSeconds = 30f;
 
@@ -135,6 +141,7 @@ public class Tutorial : MonoBehaviour
     Font font;
     TutorialCues cues;
     TutorialGhost ghost;
+    TutorialCard centreCard;
 
     float SongTime => clock != null ? clock.SongTime : Time.time;
     float Beat => clock != null ? clock.SecondsPerBeat : 1f;
@@ -164,6 +171,10 @@ public class Tutorial : MonoBehaviour
         {
             health.minHealth = 1;
             health.Damaged += OnDamaged;
+            // No life from PERFECT shots until the orange asteroid step, so the lives stay at 3 till then.
+            healEveryBefore = health.StreakHealEvery;
+            healingHeld = true;
+            health.UseStreakHealing(int.MaxValue);
         }
         if (flow != null) flow.PausedChanged += OnPausedChanged;
         if (clock != null)
@@ -190,6 +201,7 @@ public class Tutorial : MonoBehaviour
         BuildCanvas();
         cues = new TutorialCues(canvas, font, movement, accentColor, goodColor, warnColor);
         ghost = new TutorialGhost(movement, shooter != null ? shooter.muzzle : null, ghostColor);
+        centreCard = new TutorialCard(this);
         Analytics.Instance?.LogTutorial("started", CurrentStep);
         StartCoroutine(Run());
     }
@@ -206,10 +218,12 @@ public class Tutorial : MonoBehaviour
             spawner.ClearBigWarnings();
         }
         Time.fixedDeltaTime = baseFixedDeltaTime;
+        ReleaseHealing();
         RestoreAsteroidSpeed();
         StopProgressPreview();
         if (health != null && health.TryGetComponent(out Bomb bombPower)) bombPower.waitForBeat = bombWaitedForBeat;
         ghost?.Destroy();
+        centreCard?.Destroy();
         if (canvasObject != null) Destroy(canvasObject);
     }
 
@@ -230,6 +244,7 @@ public class Tutorial : MonoBehaviour
     {
         if (!SkipAvailable) return;
         StopAllCoroutines();
+        ReleaseHealing();
         RestoreAsteroidSpeed();
         StopProgressPreview();
         if (highlight != null) highlight.SetActive(false);
@@ -248,14 +263,18 @@ public class Tutorial : MonoBehaviour
 
     IEnumerator Run()
     {
-        yield return RunStep("shoot", ShootTry); // the player shoots straight away
-        yield return RunStep("turbo", TurboTry);
+        yield return new WaitForSecondsRealtime(cardLeadSeconds); // the scene first, then the card
+        yield return Card("shoot");
+        yield return RunStep("shoot", ShootTry);
+        yield return RunStep("turbo", TurboTry); // its card shows once the orange asteroid is in
+        yield return Card("move");
         yield return RunStep("move", MoveTry);
-        yield return RunStep("dodge", DodgeTry);
+        yield return RunStep("dodge", DodgeTry); // its card shows once the big asteroid is coming
+        if (powerUps != null) yield return Card("stars");
         // Power-ups, one at a time: collect it, see it work, then the next one.
-        yield return RunStep("shield", ShieldTry, "BLOCKED!", "The shield took the hit. No life lost.");
-        yield return RunStep("freeze", FreezeTry, "FROZEN!", "Freeze slows everything down for a while.");
-        yield return RunStep("bomb", BombTry, "BOOM!", "The bomb cleared every asteroid on screen.");
+        yield return RunStep("shield", ShieldTry, null); // YOU WERE PROTECTED pops up in the middle
+        yield return RunStep("freeze", FreezeTry, null); // TIME SLOWS
+        yield return RunStep("bomb", BombTry, null); // EVERYTHING DESTROYED
         if (hudStep)
         {
             CurrentStep = "hud";
@@ -293,6 +312,7 @@ public class Tutorial : MonoBehaviour
         GoalSpot = null;
         Analytics.Instance?.LogTutorialStep(step, tries, Time.unscaledTime - start);
         yield return SpeedUp();
+        if (doneTitle == null) yield break; // the step said what happened in the middle of the screen
         ShowBanner(doneTitle, doneLine, goodColor); // yellow, like SHOOT NOW!
         yield return new WaitForSecondsRealtime(string.IsNullOrEmpty(doneLine) ? niceSeconds : resultSeconds);
         HideBanner();
@@ -379,6 +399,8 @@ public class Tutorial : MonoBehaviour
             yield break;
         }
         ShowStep("turbo");
+        // Exactly 3 lives going in (PERFECT shots don't heal until this step is done), so only the asteroid adds one.
+        if (health != null && health.Health != 3) health.SetChartLives(3, false);
         SlowAsteroids(3f); // longer flight, so the first beat comes a moment after it appears
 
         ChartTarget target = null;
@@ -386,11 +408,22 @@ public class Tutorial : MonoBehaviour
         if (target == null)
         {
             RestoreAsteroidSpeed();
+            ReleaseHealing();
             yield break;
         }
         target.shipHitRadius = -1f; // a miss here shouldn't cost a life
         cues.Mark(target, TutorialCues.MarkKind.Pips);
         cues.Tag(target, "2 SHOTS", warnColor);
+        if (State("carded") == 0)
+        {
+            SetState("carded", 1);
+            yield return WaitScaled(0.35f); // it flies in for a moment, then the card
+            if (target != null) yield return Card("turbo");
+        }
+        Rect? hearts = HeartsRect();
+        int livesBefore = health != null ? health.Health : 0;
+        Vector2 lastSeen = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+        Coroutine follow = StartCoroutine(FollowOnScreen(() => target != null ? target.transform : null, p => lastSeen = p));
 
         int needed = Mathf.Max(1, target.HitsLeft), landed = 0;
         Action<BeatJudgment> track = j =>
@@ -419,12 +452,26 @@ public class Tutorial : MonoBehaviour
 
         shooter.ShotFired -= track;
         yield return new WaitForSecondsRealtime(0.3f);
+        StopCoroutine(follow);
         if (target != null) Destroy(target.gameObject);
         cues.Mark(null, TutorialCues.MarkKind.None);
         cues.ClearTag();
         cues.HideNow();
         RestoreAsteroidSpeed();
         result.passed = landed >= needed;
+        ReleaseHealing();
+        if (result.passed && hearts.HasValue)
+        {
+            // Only now the hearts light up gold, with the new life in them.
+            FrameAround(HeartsRect() ?? hearts.Value);
+            highlight.SetActive(true);
+            // The lives it added fly from where it broke to the hearts, in gold.
+            int gained = Mathf.Max(1, (health != null ? health.Health : 0) - livesBefore);
+            string text = gained == 1 ? "+1 LIFE" : $"+{gained} LIVES";
+            Vector2 at = new Vector2(hearts.Value.xMax + 150f * Mathf.Max(0.01f, canvas.scaleFactor), hearts.Value.center.y);
+            yield return centreCard.FlyTo(text, lastSeen, at);
+        }
+        highlight.SetActive(false);
     }
 
     // Step 3: W A S D. The keys show and the ghost slides through the spots at once, and the ship can
@@ -501,6 +548,11 @@ public class Tutorial : MonoBehaviour
         ChartTarget target = null;
         yield return SpawnOne(LaneToward(from), t => target = t, true);
         spawner?.HideBigWarning(warning);
+        if (showGhost && target != null)
+        {
+            yield return WaitScaled(0.5f); // it starts coming, then everything stops for the card
+            yield return Card("dodge");
+        }
         // Past its cue an asteroid rushes the ship, so slow down while it's still out there.
         yield return new WaitUntil(() => target == null || movement.Current != from || SongTime >= target.hitTime - 0.6f * Beat);
 
@@ -560,7 +612,8 @@ public class Tutorial : MonoBehaviour
     // leads the ship onto it. Once it's collected, a short setup shows what it does, then a line names the
     // result. The power-up tabs (PowerUpBanners) show like in a level.
 
-    // Shield: then hold still and let one asteroid hit it. Hearts don't change.
+    // Shield: the star is collected with nothing else on screen. Then the ship holds still and
+    // one asteroid comes in very fast and hits it; the shield takes it and YOU WERE PROTECTED pops up.
     IEnumerator ShieldTry(Try result)
     {
         BasicShield shield = health.GetComponent<BasicShield>();
@@ -571,33 +624,38 @@ public class Tutorial : MonoBehaviour
         }
 
         ShowStep("shield");
+        LockShooter(true);
+        harmless = true;
+        // No asteroids while the star is collected, so the star gets all the attention.
         if (!shield.Active) yield return Collect(PowerUpPickup.Kind.Shield, "SHIELD", shieldTagColor, () => shield.Active);
 
-        // One asteroid on a straight path to the ship, clearly marked; the ship holds still so it lands.
-        ShowBanner("SHIELD", "Hold still: the shield takes the next hit.");
-        LockShooter(true);
+        // One fast asteroid straight at the ship. It can hurt (the shield is what stops it).
+        ShowBanner("SHIELD", "Hold still: here it comes!");
         LockMovement(true);
+        harmless = false;
         int healthBefore = health.Health, hitsBefore = damageTaken;
+        SlowAsteroids(0.6f); // in and on the ship in about half a second
         ChartTarget target = null;
-        yield return SpawnOne(LaneToward(movement.Current), t => target = t);
+        yield return SpawnOne(LaneToward(movement.Current), t => target = t, false, 1f);
         if (target != null) cues.Tag(target, "INCOMING", warnColor);
-        yield return new WaitUntil(() => target == null || RingShowing(target));
-        yield return SlowTo(approachScale);
-        yield return new WaitUntil(() => target == null || SongTime > target.hitTime + Beat);
-        if (target != null) Destroy(target.gameObject);
+        float giveUp = Time.unscaledTime + 4f;
+        yield return new WaitUntil(() => target == null || !shield.Active || SongTime > target.hitTime + 0.3f * Beat || Time.unscaledTime > giveUp);
         cues.ClearTag();
-        yield return SpeedUp();
-        LockMovement(false);
-        LockShooter(false);
+        if (target != null) Destroy(target.gameObject);
+        RestoreAsteroidSpeed();
 
         result.passed = !shield.Active && health.Health >= healthBefore && damageTaken == hitsBefore;
+        if (result.passed) yield return centreCard.Pop("YOU WERE PROTECTED", shieldTagColor);
+        LockMovement(false);
+        LockShooter(false);
     }
 
-    // Freeze: a stream of asteroids flies past at full speed; collecting Freeze slows them right down.
+    // Freeze: the star is collected with nothing else on screen. Collecting it slows time (TIME SLOWS
+    // pops up) and two asteroids come in together to shoot. One hit passes.
     IEnumerator FreezeTry(Try result)
     {
         SlowMo slowMo = health.GetComponent<SlowMo>();
-        if (powerUps == null || slowMo == null)
+        if (powerUps == null || slowMo == null || shooter == null)
         {
             result.passed = true;
             yield break;
@@ -606,35 +664,47 @@ public class Tutorial : MonoBehaviour
         ShowStep("freeze");
         LockShooter(true);
         harmless = true;
-        var rocks = new List<ChartTarget>();
-        float streamEnds = -1f;
-        void KeepStreamGoing()
-        {
-            if (SongTime < streamEnds - Beat) return;
-            // Six asteroids, one every 0.8 beats, at normal speed.
-            var wave = new (float, NoteLane)[6];
-            for (int i = 0; i < wave.Length; i++) wave[i] = (1.4f + i * 0.8f, NextLane());
-            streamEnds = SongTime + (1.4f + (wave.Length - 1) * 0.8f) * Beat;
-            StartCoroutine(SpawnWave(wave, rocks));
-        }
-
-        KeepStreamGoing();
-        yield return new WaitForSecondsRealtime(1f); // see them at full speed first
-        yield return Collect(PowerUpPickup.Kind.SlowMo, "FREEZE", freezeTagColor, () => slowMo.Active, KeepStreamGoing);
+        yield return Collect(PowerUpPickup.Kind.SlowMo, "FREEZE", freezeTagColor, () => slowMo.Active);
 
         // No song here for Freeze to slow, so slow the scene clock while it lasts.
-        ShowBanner("FREEZE", "Everything slows down: the asteroids, and the beat with them.");
         yield return SlowTo(slowMo.speed);
-        yield return new WaitForSecondsRealtime(freezeShowSeconds);
+        StartCoroutine(centreCard.Pop("TIME SLOWS", freezeTagColor));
+        ShowBanner("FREEZE", "Time is slow: shoot the asteroids when the brackets turn gold!");
+        LockShooter(false);
+
+        var targets = new List<ChartTarget>();
+        int hits = 0;
+        Action<BeatJudgment> track = j =>
+        {
+            if (j != BeatJudgment.Miss && shooter.LastShotTarget != null && targets.Contains(shooter.LastShotTarget)) hits++;
+        };
+        shooter.ShotFired += track;
+        // Two at once, one on each side, on the same beat. Time is slow, so they still take a few seconds.
+        SlowAsteroids(1.6f);
+        yield return SpawnWave(new[] { (1.7f, NoteLane.Left), (1.7f, NoteLane.Right) }, targets);
+        float last = 0f;
+        foreach (ChartTarget t in targets)
+            if (t != null) last = Mathf.Max(last, t.hitTime);
+        float giveUp = Time.unscaledTime + 12f;
+        yield return new WaitUntil(() => targets.TrueForAll(t => t == null) || SongTime > last + GoodWindow + 0.3f * Beat || Time.unscaledTime > giveUp);
+        shooter.ShotFired -= track;
+        yield return new WaitForSecondsRealtime(0.4f);
+
         slowMo.Cancel();
         yield return SpeedUp();
         ClearAsteroids();
         RestoreAsteroidSpeed();
-        LockShooter(false);
-        result.passed = true;
+        result.passed = hits >= 1;
+        if (!result.passed)
+        {
+            ShowBanner("FREEZE", "Missed them. Here's another Freeze star.");
+            yield return new WaitForSecondsRealtime(1.2f);
+        }
     }
 
-    // Bomb: a cluster of slow asteroids drifts in; collecting the Bomb blows them all up.
+    // Bomb: once the star has landed, asteroids drift in very slowly far away, spread across the screen
+    // (far left, left, far right, plus a big red one). Collecting the Bomb blows them all up and
+    // EVERYTHING DESTROYED pops up.
     IEnumerator BombTry(Try result)
     {
         Bomb bomb = health.GetComponent<Bomb>();
@@ -647,23 +717,22 @@ public class Tutorial : MonoBehaviour
         ShowStep("bomb");
         LockShooter(true);
         harmless = true;
-        SlowAsteroids(3.5f); // about 3.5 s from appearing to arriving, so the cluster stays in view
-        var cluster = new List<ChartTarget>();
+        SlowAsteroids(9f); // about 9 s from appearing to arriving: they stay far out while the star is collected
+        var normals = new List<ChartTarget>();
+        var bigs = new List<ChartTarget>();
         float clusterEnds = -1f;
         void KeepClusterInView()
         {
-            if (SongTime < clusterEnds - 0.5f * Beat) return;
-            cluster.Clear();
-            var wave = new[] { (4.2f, NoteLane.Left), (4.4f, NoteLane.Right), (4.6f, NoteLane.Left), (4.8f, NoteLane.Right) };
-            clusterEnds = SongTime + 4.8f * Beat;
-            StartCoroutine(SpawnWave(wave, cluster));
+            if (clusterEnds < 0f && GoalSpot == null) return; // the star hasn't landed yet
+            if (clusterEnds >= 0f && SongTime < clusterEnds - 2f * Beat) return;
+            clusterEnds = SongTime + 9.6f * Beat;
+            StartCoroutine(SpawnWave(new[] { (9.2f, NoteLane.FarLeft), (9.3f, NoteLane.Left), (9.4f, NoteLane.FarRight) }, normals));
+            StartCoroutine(SpawnWave(new[] { (9.6f, NoteLane.Right) }, bigs, big: true));
         }
 
-        KeepClusterInView();
-        yield return new WaitForSecondsRealtime(1f); // let the cluster come into view first
         yield return Collect(PowerUpPickup.Kind.Bomb, "BOMB", warnColor, () => bomb.Active, KeepClusterInView);
         yield return new WaitUntil(() => !bomb.Active);
-        yield return new WaitForSecondsRealtime(0.4f);
+        yield return centreCard.Pop("EVERYTHING DESTROYED", warnColor);
         ClearAsteroids();
         RestoreAsteroidSpeed();
         LockShooter(false);
@@ -672,14 +741,27 @@ public class Tutorial : MonoBehaviour
 
     /// <summary>
     /// The star for <paramref name="kind"/> flies in quickly to a spot next to the ship. Once it has landed,
-    /// an arrow and a glow lead the ship onto it: the banner says to move onto the star, so the way is shown
+    /// an arrow and a see-through ship sliding onto it show the way: the banner says to move onto the star, so the way is shown
     /// only when the star is there. Waits until <paramref name="collected"/> is true. A star that's gone
     /// without being collected comes back. <paramref name="whileWaiting"/> runs every frame (e.g. to keep asteroids coming).
     /// </summary>
     IEnumerator Collect(PowerUpPickup.Kind kind, string label, Color color, Func<bool> collected, Action whileWaiting = null)
     {
         PowerUpPickup star = null;
-        PlayerMovement.Spot? lit = null;
+        float nextGhost = 0f;
+        Coroutine ghostRun = null;
+        bool ghostMoving = false;
+        IEnumerator GhostTo(PlayerMovement.Spot goal)
+        {
+            // A see-through ship slides from the ship onto the star, like the dodge step shows the way.
+            ghostMoving = true;
+            ghost.Show(movement.Current);
+            yield return ghost.MoveTo(goal, 0.5f);
+            yield return new WaitForSecondsRealtime(0.35f);
+            ghost.Hide();
+            ghostMoving = false;
+        }
+
         while (!collected())
         {
             if (star == null)
@@ -692,21 +774,24 @@ public class Tutorial : MonoBehaviour
                 }
             }
             PlayerMovement.Spot? goal = star != null && HasLanded(star) ? SpotOf(star) : (PlayerMovement.Spot?)null;
-            if (goal != lit)
+            if (goal.HasValue && movement.Current != goal.Value)
             {
-                if (lit.HasValue) cues.Glow(lit.Value, false);
-                if (goal.HasValue) cues.Glow(goal.Value, true);
-                lit = goal;
+                cues.ShowArrow(movement.Current, goal.Value);
+                if (!ghostMoving && Time.unscaledTime >= nextGhost)
+                {
+                    nextGhost = Time.unscaledTime + 1.8f;
+                    ghostRun = StartCoroutine(GhostTo(goal.Value));
+                }
             }
-            if (goal.HasValue && movement.Current != goal.Value) cues.ShowArrow(movement.Current, goal.Value);
             else cues.HideArrow();
             GoalSpot = goal;
             whileWaiting?.Invoke();
             yield return null;
         }
+        if (ghostRun != null) StopCoroutine(ghostRun);
+        ghost.Hide();
         GoalSpot = null;
         cues.HideArrow();
-        if (lit.HasValue) cues.Glow(lit.Value, false);
         cues.ClearWorldTags();
     }
 
@@ -955,7 +1040,8 @@ public class Tutorial : MonoBehaviour
         if (turbo < 0) return;
         turboTimes.RemoveAt(turbo);
         // Same as an orange asteroid in a level.
-        target.MakeTurbo(spawner.turboHits, spawner.turboHeal, spawner.turboScale, spawner.turboColor,
+        // One life here, so the step shows 3 lives becoming 4.
+        target.MakeTurbo(spawner.turboHits, 1, spawner.turboScale, spawner.turboColor,
             spawner.turboShrinkTo, spawner.turboWiden, spawner.turboFirstHitDelay, spawner.turboWindowScale);
         target.SlowApproach(spawner.turboSlow);
     }
@@ -1019,6 +1105,7 @@ public class Tutorial : MonoBehaviour
     {
         wantedTimeScale = scale;
         if (flow != null && flow.IsPaused) return;
+        if (cardFrozen) return; // a centre card is up: stay frozen until it goes
         Time.timeScale = scale;
         Time.fixedDeltaTime = baseFixedDeltaTime * Mathf.Max(0.01f, scale);
     }
@@ -1026,6 +1113,79 @@ public class Tutorial : MonoBehaviour
     void OnPausedChanged(bool paused)
     {
         if (!paused) SetTimeScale(wantedTimeScale);
+    }
+
+    // ------------------------------------------------------------------ centre cards
+
+    /// <summary>The big centre cards: a title, a smaller line, and whether the text is the longer kind.</summary>
+    static readonly Dictionary<string, (string title, string line, bool longer)> Cards = new Dictionary<string, (string, string, bool)>
+    {
+        ["shoot"] = ("SHOOT ON BEAT", "Shoot on PERFECT when it's gold", false),
+        ["turbo"] = ("SHOOT TWICE - GAIN LIFE", "Shoot this to add one life", true),
+        ["move"] = ("MOVE", "Use WASD", false),
+        ["dodge"] = ("CAN'T SHOOT RED ASTEROID", "Move away", true),
+        ["stars"] = ("STARS - POWER-UP", "Move to collect them", true),
+    };
+
+    bool cardFrozen;
+
+    /// <summary>Waits <paramref name="seconds"/> of game time (slowed when the tutorial slows time).</summary>
+    IEnumerator WaitScaled(float seconds)
+    {
+        for (float t = 0f; t < seconds; t += Time.deltaTime) yield return null;
+    }
+
+    int healEveryBefore = -1;
+    bool healingHeld;
+
+    /// <summary>PERFECT shots heal again (they're switched off for the orange asteroid step).</summary>
+    void ReleaseHealing()
+    {
+        if (!healingHeld) return;
+        healingHeld = false;
+        if (health != null) health.UseStreakHealing(healEveryBefore);
+    }
+
+    /// <summary>Reports <paramref name="what"/>'s screen position (pixels) every frame while it exists.</summary>
+    IEnumerator FollowOnScreen(Func<Transform> what, Action<Vector2> seen)
+    {
+        while (true)
+        {
+            Transform t = what();
+            Camera cam = DisplayCamera.Find();
+            if (t != null && cam != null)
+            {
+                Vector3 p = cam.WorldToScreenPoint(t.position);
+                if (p.z > 0f) seen(new Vector2(p.x, p.y));
+            }
+            yield return null;
+        }
+    }
+
+    /// <summary>
+    /// Freezes the game, shows the centre card for <paramref name="key"/> over a blur for
+    /// <see cref="cardSeconds"/> (or <see cref="longCardSeconds"/>), then lets play go on as it was.
+    /// No shooting or moving while it's up.
+    /// </summary>
+    IEnumerator Card(string key)
+    {
+        if (centreCard == null || !Cards.TryGetValue(key, out var words)) yield break;
+        bool fireWasBlocked = shooter != null && shooter.fireBlocked;
+        bool moveWasLocked = movementLocked;
+        LockShooter(true);
+        LockMovement(true);
+        float keep = wantedTimeScale;
+        cardFrozen = true;
+        if (flow == null || !flow.IsPaused)
+        {
+            Time.timeScale = 0f;
+        }
+        yield return centreCard.Show(words.title, words.line, words.longer ? longCardSeconds : cardSeconds,
+            () => flow != null && flow.IsPaused);
+        cardFrozen = false;
+        SetTimeScale(keep);
+        LockMovement(moveWasLocked);
+        LockShooter(fireWasBlocked);
     }
 
     // ------------------------------------------------------------------ UI
@@ -1038,8 +1198,8 @@ public class Tutorial : MonoBehaviour
         ["move"] = ("MOVE", "Press W A S D to move your ship."),
         ["dodge"] = ("AVOID BIG ASTEROIDS", "A red ! means a big asteroid is coming. It can't be shot: move out of the way!"),
         ["shield"] = ("SHIELD", "Move onto the purple star to collect it. It blocks one hit."),
-        ["freeze"] = ("FREEZE", "Move onto the blue star to collect it. Watch the asteroids."),
-        ["bomb"] = ("BOMB", "Move onto the orange star to collect it. Watch the asteroids."),
+        ["freeze"] = ("FREEZE", "Move onto the blue star to collect it."),
+        ["bomb"] = ("BOMB", "Move onto the orange star to collect it."),
     };
 
     void ShowStep(string step)
