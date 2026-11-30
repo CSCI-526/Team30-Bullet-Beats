@@ -87,8 +87,12 @@ public class ChartTargetSpawner : MonoBehaviour
     public Color rightColor = new Color(1f, 0.75f, 0.25f);
 
     [Header("Turbo asteroid")]
-    [Tooltip("Every Nth spawned target is a turbo asteroid. 0 = off")]
+    [Tooltip("Every Nth spawned target is a turbo asteroid. 0 = off. Ignored when turboFromNotePairs is on.")]
     [Min(0)] public int turboEveryN = 8;
+    [Tooltip("Orange turbos only where two chart notes are back-to-back; the second note is dropped.")]
+    public bool turboFromNotePairs = false;
+    [Tooltip("Max gap (seconds) between two notes to count as a turbo pair. 0 = one beat at current BPM.")]
+    [Min(0f)] public float turboPairWindow = 0f;
     [Tooltip("Shots needed to destroy a turbo asteroid.")]
     [Min(2)] public int turboHits = 2;
     [Tooltip("Life gained when a turbo asteroid is destroyed.")]
@@ -158,8 +162,42 @@ public class ChartTargetSpawner : MonoBehaviour
             notes.AddRange(thinned);
         }
         if (keepBandsTogether) KeepBandsInReach();
+        if (turboFromNotePairs) ApplyTurboPairs();
         nextIndex = 0;
         shapeCycle = 0;
+        spawnCount = 0;
+    }
+
+    /// <summary>
+    /// Wherever two notes fall within <see cref="turboPairWindow"/>, the first becomes orange turbo
+    /// and the second is removed so it is not also spawned as a normal rock.
+    /// </summary>
+    void ApplyTurboPairs()
+    {
+        if (notes.Count < 2) return;
+        float window = turboPairWindow;
+        if (window <= 0f)
+        {
+            BeatClock clock = BeatClock.Instance;
+            window = clock != null ? clock.SecondsPerBeat : 0.75f;
+        }
+
+        var kept = new List<ChartNote>(notes.Count);
+        for (int i = 0; i < notes.Count; )
+        {
+            ChartNote note = notes[i];
+            if (i + 1 < notes.Count && notes[i + 1].time - note.time <= window + 0.001f)
+            {
+                note.turbo = true;
+                kept.Add(note);
+                i += 2; // drop the following normal note
+                continue;
+            }
+            kept.Add(note);
+            i++;
+        }
+        notes.Clear();
+        notes.AddRange(kept);
     }
 
     /// <summary>
@@ -309,23 +347,27 @@ public class ChartTargetSpawner : MonoBehaviour
         if (StemsDriving) return;
         if (WormholeTransit.InTunnel) return;
 
-        // Only spawn when that planet's fly-in actually begins. Notes whose flight
-        // would have started before the song are skipped, so the count-in does not
-        // dump the first several seconds of planets into the air at once.
+        // Spawn when fly-in should begin. Missed hit times are dropped. Late starts
+        // (e.g. wormhole tunnel blocked spawning) still spawn if the hit is ahead,
+        // using whatever lead time remains — otherwise the first post-tunnel notes vanish.
         const float spawnSlack = 0.08f;
         float quarter = clock.SecondsPerBeat;
         while (nextIndex < notes.Count && notes[nextIndex].time - planetLead <= songTime)
         {
-            float spawnAt = notes[nextIndex].time - planetLead;
-            bool onTime = songTime - spawnAt <= spawnSlack && songTime <= notes[nextIndex].time;
-            if (!onTime)
+            ChartNote note = notes[nextIndex];
+            if (songTime > note.time)
             {
                 nextIndex++;
                 continue;
             }
 
+            float spawnAt = note.time - planetLead;
+            float lead = planetLead;
+            if (songTime - spawnAt > spawnSlack)
+                lead = Mathf.Max(0.05f, note.time - songTime);
+
             // Peek ahead: notes that hit at nearly the same time form one burst.
-            float clusterTime = notes[nextIndex].time;
+            float clusterTime = note.time;
             int end = nextIndex + 1;
             while (end < notes.Count && notes[end].time - clusterTime <= shapeClusterWindow)
                 end++;
@@ -335,12 +377,18 @@ public class ChartTargetSpawner : MonoBehaviour
             {
                 BurstShape shape = NextBurstShape();
                 for (int i = 0; i < count; i++)
-                    Spawn(notes[nextIndex + i], quarter, planetLead, ShapePoint(shape, i, count), shapeIgnoreCap);
+                {
+                    ChartNote n = notes[nextIndex + i];
+                    float nLead = songTime > n.time - planetLead + spawnSlack
+                        ? Mathf.Max(0.05f, n.time - songTime)
+                        : planetLead;
+                    Spawn(n, quarter, nLead, ShapePoint(shape, i, count), shapeIgnoreCap);
+                }
                 nextIndex = end;
             }
             else
             {
-                Spawn(notes[nextIndex], quarter, planetLead);
+                Spawn(note, quarter, lead);
                 nextIndex++;
             }
         }
@@ -481,7 +529,7 @@ public class ChartTargetSpawner : MonoBehaviour
         spawnCount++;
         if (bigEveryN > 0 && spawnCount % bigEveryN == 0)
             target.MakeBig(bigScale, bigHitRadius, bigColor);
-        else if(turboEveryN > 0 && spawnCount % turboEveryN == 0)
+        else if (note.turbo || (!turboFromNotePairs && turboEveryN > 0 && spawnCount % turboEveryN == 0))
         {
             target.MakeTurbo(turboHits, turboHeal, turboScale, turboColor, turboShrinkTo, turboWiden, turboFirstHitDelay, turboWindowScale);
             target.SlowApproach(turboSlow);

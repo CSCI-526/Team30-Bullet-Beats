@@ -52,6 +52,9 @@ public class GameFlow : MonoBehaviour
         public AudioClip vocalsStem;
         public AudioClip bassStem;
 
+        [Tooltip("Bonus song: gold in song select / difficulty UI instead of a BONUS label.")]
+        public bool isBonus;
+
         public int ChartLevel(Difficulty difficulty) => difficulty switch
         {
             Difficulty.Easy => easyLevel,

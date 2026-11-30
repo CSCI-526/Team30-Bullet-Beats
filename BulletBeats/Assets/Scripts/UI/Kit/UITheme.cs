@@ -15,6 +15,8 @@ public static class UITheme
     public static readonly Color ArcadeBlue = Hex("2B6BFF");
     public static readonly Color ImpactOrange = Hex("FF8A00");
     public static readonly Color AccentYellow = Hex("FFD54D");
+    /// <summary>Bonus-level gold (song list, difficulty pills, intro card).</summary>
+    public static readonly Color BonusGold = Hex("FFC933");
     public static readonly Color White = Color.white;
     public static readonly Color MutedGrey = Hex("777777");
     public static readonly Color HotPink = Hex("FF3D9A");
@@ -32,19 +34,27 @@ public static class UITheme
     public const string MenuShip = "menu_ship";
     public const string IPod = "ipod";
 
-    /// <summary>Button looks. Primary = orange outline with orange glow; Secondary = blue/cyan outline.
-    /// SolidOrange is kept in case a solid button is wanted later.</summary>
-    public enum ButtonStyle { Primary, Secondary, SolidOrange }
+    /// <summary>Button looks. Primary = orange outline; Secondary = blue/cyan; SolidOrange = solid orange;
+    /// Gold / SolidGold = bonus (reuses outline/orange art, tinted gold).</summary>
+    public enum ButtonStyle { Primary, Secondary, SolidOrange, Gold, SolidGold }
 
     public static string ButtonArt(ButtonStyle style) => style switch
     {
         ButtonStyle.Secondary => "btn_blue",
-        ButtonStyle.SolidOrange => "btn_orange",
+        ButtonStyle.SolidOrange or ButtonStyle.SolidGold => "btn_orange",
         _ => "btn_outline"
     };
 
-    public static Color GlowColor(ButtonStyle style) =>
-        style == ButtonStyle.Secondary ? ElectricCyan : ImpactOrange;
+    public static Color GlowColor(ButtonStyle style) => style switch
+    {
+        ButtonStyle.Secondary => ElectricCyan,
+        ButtonStyle.Gold or ButtonStyle.SolidGold => BonusGold,
+        _ => ImpactOrange
+    };
+
+    /// <summary>Multiplies the button frame sprite; gold styles warm the orange/outline art.</summary>
+    public static Color ButtonTint(ButtonStyle style) =>
+        style is ButtonStyle.Gold or ButtonStyle.SolidGold ? BonusGold : Color.white;
 
     // Fonts in Resources/UI/Fonts.
     const string DisplayFontFile = "Silkscreen-Bold";
