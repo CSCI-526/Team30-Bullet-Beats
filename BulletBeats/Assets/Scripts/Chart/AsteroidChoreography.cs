@@ -21,8 +21,9 @@ public class AsteroidChoreography : MonoBehaviour
     public bool spawnAtCenter = true;
 
     [Header("Detection")]
-    [Tooltip("PCM samples per energy read (per channel). Higher = smoother, heavier.")]
-    [Min(64)] public int spectrumSize = 512;
+    [Tooltip("PCM samples per energy read (per channel). Higher = smoother, heavier. Changing it needs a re-bake (Bullet Beats > Bake Stem Tracks).")]
+    [Min(64)] public int spectrumSize = DefaultSpectrumSize;
+    public const int DefaultSpectrumSize = 512;
     [Tooltip("A stem triggers when its energy is this many times its running average.")]
     public float peakRatio = 1.6f;
     [Tooltip("Ignore energy below this (relative to the stem's loudest recent read).")]
@@ -160,9 +161,12 @@ public class AsteroidChoreography : MonoBehaviour
         public bool ignoreCap;
     }
 
-    const float BakeStep = 1f / 60f;
+    /// <summary>Seconds between two loudness values in a stem's track.</summary>
+    public const float BakeStep = 1f / 60f;
 
     Stem[] stems;
+    /// <summary>The level's loudness tracks baked in the Editor (<see cref="StemTracks"/>), or null to read the stems' audio.</summary>
+    StemTracks.Data bakedTracks;
     float[] sampleBuf;
     readonly System.Collections.Generic.List<ScheduledSpawn> chart = new System.Collections.Generic.List<ScheduledSpawn>();
     int nextChart;
@@ -195,7 +199,10 @@ public class AsteroidChoreography : MonoBehaviour
     public static bool HasStems(GameFlow.Level level) =>
         level != null && (level.drumsStem != null || level.otherStem != null || level.vocalsStem != null || level.bassStem != null);
 
-    /// <summary>Loads each stem clip into memory for PCM reads. Call before the song starts.</summary>
+    /// <summary>
+    /// Gets the level's stems ready. With tracks baked in the Editor (<see cref="StemTracks"/>) their audio
+    /// isn't needed; otherwise each stem clip is loaded into memory for PCM reads. Call before the song starts.
+    /// </summary>
     public IEnumerator Load(GameFlow.Level level)
     {
         Stop();
@@ -210,13 +217,30 @@ public class AsteroidChoreography : MonoBehaviour
         };
         Stem[] found = System.Array.FindAll(all, s => s.clip != null);
 
+        bakedTracks = StemTracks.TryLoad(level.id, out StemTracks.Data data) && UsableTracks(data) ? data : null;
+        if (bakedTracks == null)
+            Debug.LogWarning($"AsteroidChoreography: no baked stem tracks for {level.id} (Bullet Beats > Bake Stem Tracks); reading the stems' audio instead.", this);
+
         foreach (Stem stem in found)
         {
+            if (HasBakedTrack(stem)) continue; // no need for its audio
             if (stem.clip.loadState != AudioDataLoadState.Loaded) stem.clip.LoadAudioData();
             while (stem.clip.loadState == AudioDataLoadState.Loading) yield return null;
         }
         stems = found;
     }
+
+    /// <summary>Samples per loudness window, the same in the Editor bake and at runtime.</summary>
+    int Window => Mathf.Max(64, spectrumSize);
+
+    bool UsableTracks(StemTracks.Data data)
+    {
+        if (Mathf.Abs(data.step - BakeStep) < 1e-6f && data.window == Window) return true;
+        Debug.LogWarning($"AsteroidChoreography: baked stem tracks don't match (step {data.step}, window {data.window}); re-bake them. Reading the stems' audio instead.", this);
+        return false;
+    }
+
+    bool HasBakedTrack(Stem stem) => bakedTracks != null && bakedTracks.tracks.ContainsKey(stem.name);
 
     /// <summary>
     /// Runs the stem analysis for the whole song before playback, then <see cref="Update"/> only spawns
@@ -241,7 +265,7 @@ public class AsteroidChoreography : MonoBehaviour
         {
             foreach (Stem stem in stems)
             {
-                stem.energyTrack = BuildTrack(stem.clip, length + lead);
+                stem.energyTrack = HasBakedTrack(stem) ? bakedTracks.tracks[stem.name] : BuildTrack(stem.clip, length + lead);
                 yield return null;
             }
         }
@@ -266,7 +290,8 @@ public class AsteroidChoreography : MonoBehaviour
         }
         recording = false;
         baked = true;
-        Debug.Log($"AsteroidChoreography: baked {chart.Count} asteroids before playback.", this);
+        Debug.Log($"AsteroidChoreography: baked {chart.Count} asteroids before playback " +
+                  $"({(bakedTracks != null ? "from the Editor-baked stem tracks" : "from the stems' audio")}).", this);
     }
 
     /// <summary>Arms stem analysis <paramref name="leadSeconds"/> ahead of <paramref name="song"/>.</summary>
@@ -302,6 +327,7 @@ public class AsteroidChoreography : MonoBehaviour
         nextChart = 0;
         baked = false;
         recording = false;
+        bakedTracks = null;
         if (stems == null) return;
         foreach (Stem stem in stems)
             if (stem.source != null) Destroy(stem.source.gameObject);
@@ -567,25 +593,49 @@ public class AsteroidChoreography : MonoBehaviour
 
     float[] BuildTrack(AudioClip clip, float length)
     {
+        if (!TryReadTrack(clip, length, Window, out float[] track, out float soundUntil))
+        {
+            Debug.LogWarning($"AsteroidChoreography: couldn't read {clip.name}; that stem stays live.", this);
+            return null;
+        }
+        // A stem that goes quiet long before its end most likely didn't survive the build intact.
+        if (clip != null && clip.samples > 0 && soundUntil < clip.length * 0.9f - 2f)
+            Debug.LogWarning($"AsteroidChoreography: {clip.name} is silent after {soundUntil:0.0} s of {clip.length:0.0} s; nothing is planned past that from this stem.", this);
+        if (clip != null) clip.UnloadAudioData();
+        return track;
+    }
+
+    /// <summary>
+    /// Loudness (RMS over <paramref name="window"/> samples) of <paramref name="clip"/> every
+    /// <see cref="BakeStep"/> seconds for <paramref name="length"/> seconds, and when its last sound is.
+    /// The Editor bake uses this too, so baked and live tracks match. False if the audio can't be read.
+    /// </summary>
+    public static bool TryReadTrack(AudioClip clip, float length, int window, out float[] track, out float soundUntil)
+    {
         int count = Mathf.Max(1, Mathf.CeilToInt(Mathf.Max(0f, length) / BakeStep) + 1);
-        var track = new float[count];
-        if (clip == null || clip.samples <= 0) return track;
+        track = new float[count];
+        soundUntil = 0f;
+        if (clip == null || clip.samples <= 0) return true;
 
         int channels = Mathf.Max(1, clip.channels);
         int frames = clip.samples;
         var pcm = new float[frames * channels];
         if (!clip.GetData(pcm, 0))
         {
-            Debug.LogWarning($"AsteroidChoreography: couldn't read {clip.name}; that stem stays live.", this);
-            return null;
+            track = null;
+            return false;
         }
 
         int rate = Mathf.Max(1, clip.frequency);
-        int window = Mathf.Max(64, spectrumSize);
         for (int i = 0; i < count; i++)
             track[i] = Rms(pcm, rate, channels, frames, i * BakeStep, window);
-        clip.UnloadAudioData();
-        return track;
+        for (int s = pcm.Length - 1; s >= 0; s--)
+        {
+            if (Mathf.Abs(pcm[s]) <= 0.0001f) continue;
+            soundUntil = s / channels / (float)rate;
+            break;
+        }
+        return true;
     }
 
     static float Rms(float[] pcm, int rate, int channels, int totalFrames, float time, int window)
