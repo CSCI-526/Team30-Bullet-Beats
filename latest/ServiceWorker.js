@@ -1,4 +1,4 @@
-const cacheName = "DefaultCompany-BulletBeats-0.0.252";
+const cacheName = "DefaultCompany-BulletBeats-0.0.254";
 const contentToCache = [
     "Build/BulletBeats.loader.js",
     "Build/BulletBeats.framework.js",
