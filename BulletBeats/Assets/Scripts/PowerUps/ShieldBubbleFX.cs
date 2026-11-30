@@ -18,7 +18,7 @@ public class ShieldBubbleFX : MonoBehaviour
     const float TexRim = 0.78f;      // rim radius inside the bubble textures (the rest is outer glow)
     const float RingTexRadius = 0.9f;
     const float PopTime = 0.38f;
-    public const float FlashTime = 0.9f;
+    public const float FlashTime = 0.4f;
     public const int BaseOrder = 20;
 
     static Sprite bubbleSprite, shineSprite, glowSprite, ringSprite, pixelSprite;
@@ -129,17 +129,17 @@ public class ShieldBubbleFX : MonoBehaviour
         body.localScale = Vector3.one * wobble;
 
         float flicker = 0.92f + 0.08f * Mathf.Sin(t * 55f);
-        float glowA = t < 0.05f ? t / 0.05f : Mathf.Lerp(1f, 0.45f, (t - 0.05f) / (FlashTime - 0.05f));
+        float glowA = t < 0.04f ? t / 0.04f : Mathf.Lerp(1f, 0.6f, (t - 0.04f) / (FlashTime - 0.04f));
         whiteGlow.color = new Color(1f, 1f, 1f, glowA * 0.7f * flicker);
         bubble.color = shine.color = Color.white;
         bubbleLight.color = new Color(1f, 1f, 1f, 0.5f + 0.5f * glowA);
 
         // A soft bright glow where it was hit, and the cracks spread at the same time.
-        float grow = EaseOut(Mathf.Clamp01(t / 0.1f));
+        float grow = EaseOut(Mathf.Clamp01(t / 0.06f));
         impactGlow.transform.localScale = Vector3.one * (0.4f + 0.25f * grow);
-        impactGlow.color = new Color(0.95f, 0.93f, 1f, 0.9f * grow * (1f - Smooth(0.35f, FlashTime, t)));
-        Tint(cracksThin, new Color(1f, 1f, 1f, Smooth(0.03f, 0.16f, t)));
-        Tint(cracksRing, new Color(1f, 1f, 1f, Smooth(0.1f, 0.24f, t)));
+        impactGlow.color = new Color(0.95f, 0.93f, 1f, 0.9f * grow * (1f - Smooth(0.2f, FlashTime, t)));
+        Tint(cracksThin, new Color(1f, 1f, 1f, Smooth(0.02f, 0.1f, t)));
+        Tint(cracksRing, new Color(1f, 1f, 1f, Smooth(0.06f, 0.15f, t)));
     }
 
     void Shatter()

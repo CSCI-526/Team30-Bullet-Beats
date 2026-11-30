@@ -18,7 +18,7 @@ public class ShieldShatter : MonoBehaviour
         public float spin, life, age, size, drag, gravity, phase;
     }
 
-    const float BurstTime = 0.32f;
+    const float BurstTime = 0.25f;
     readonly List<Piece> pieces = new List<Piece>();
     readonly List<Mesh> meshes = new List<Mesh>();
     readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
@@ -72,10 +72,10 @@ public class ShieldShatter : MonoBehaviour
                     color = Color.white,
                     vel = away * Random.Range(1.3f, 2.6f) + Vector2.up * Random.Range(0.2f, 0.7f),
                     spin = Random.Range(70f, 300f) * (Random.value < 0.5f ? -1f : 1f),
-                    life = Random.Range(1.0f, 1.45f),
+                    life = Random.Range(0.55f, 0.8f),
                     size = 1f,
                     drag = 2.2f,
-                    gravity = 3.4f,
+                    gravity = 5f,
                 });
             }
 
@@ -96,7 +96,7 @@ public class ShieldShatter : MonoBehaviour
                 sprite = sr,
                 color = col,
                 vel = d * Random.Range(2f, 4.5f),
-                life = Random.Range(0.45f, 0.95f),
+                life = Random.Range(0.3f, 0.55f),
                 size = size,
                 drag = 3f,
                 gravity = 1.6f,
@@ -124,7 +124,7 @@ public class ShieldShatter : MonoBehaviour
     void UpdatePieces(float dt)
     {
         float b = Mathf.Clamp01(age / BurstTime);
-        float pop = Mathf.Clamp01(age / 0.16f); // a short white pop, gone before the shards spread
+        float pop = Mathf.Clamp01(age / 0.12f); // a short white pop, gone before the shards spread
         burst.enabled = pop < 1f;
         burst.color = new Color(1f, 1f, 1f, 0.8f * (1f - pop) * (1f - pop));
         burst.transform.localScale = Vector3.one * Mathf.Lerp(1.1f, 1.4f, ShieldBubbleFX.EaseOut(pop));
