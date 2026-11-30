@@ -162,7 +162,14 @@ public class RhythmSession : MonoBehaviour
                 bpm = WrittenSongPlayer.Bpm;
                 beatClock.bpm = bpm;
                 notes = writtenSong.BuildChart();
-                chartFromAudio = true;
+                // Difficulty is already in the easy/medium/hard MIDI — do not thin or remap lanes.
+                chartFromAudio = false;
+                if (spawner != null)
+                {
+                    spawner.noteStride = 1;
+                    spawner.turboFromNotePairs = false;
+                    spawner.turboEveryN = 0;
+                }
                 Debug.Log($"RhythmSession: Written Song — {notes.Count} notes, chain {writtenSong.SongEnd:0.0}s.", this);
             }
         }

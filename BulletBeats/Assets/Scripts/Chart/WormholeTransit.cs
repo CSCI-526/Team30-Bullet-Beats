@@ -40,11 +40,15 @@ public class WormholeTransit : MonoBehaviour
     bool exiting;
     float exitAge;
 
+    const string TipPref = "BulletBeats.WormholeTipShown";
+
     GameObject canvasObject;
     Image flash;
+    Text tip;
+    float tipUntil;
     readonly List<Image> chips = new List<Image>();
-    readonly List<Text> arrows = new List<Text>();
-    static Font arrowFont;
+    readonly List<Text> keyLabels = new List<Text>();
+    static Font keyFont;
     Transform tunnel;
     Material tunnelMaterial;
     PlayerMovement ship;
@@ -98,6 +102,7 @@ public class WormholeTransit : MonoBehaviour
         PowerUpSpawner powers = FindFirstObjectByType<PowerUpSpawner>();
         if (powers != null) powers.ClearLive();
         BuildSequence(Mathf.Max(0.8f, tunnelUntil - now));
+        ShowTipOnce();
         ShowTunnel(true);
         if (tunnelMaterial != null) tunnelMaterial.SetFloat("_Open", 0f);
         ship = PlayerHealth.Instance != null ? PlayerHealth.Instance.GetComponent<PlayerMovement>() : null;
@@ -114,6 +119,8 @@ public class WormholeTransit : MonoBehaviour
             flash.color = new Color(1f, 1f, 1f, flashAlpha);
             flash.enabled = flashAlpha > 0.01f;
         }
+        if (tip != null && tip.gameObject.activeSelf && Time.unscaledTime > tipUntil)
+            tip.gameObject.SetActive(false);
 
         if (InTunnel)
         {
@@ -312,6 +319,34 @@ public class WormholeTransit : MonoBehaviour
         flash.rectTransform.offsetMin = flash.rectTransform.offsetMax = Vector2.zero;
         flash.color = new Color(1f, 1f, 1f, 0f);
         flash.raycastTarget = false;
+
+        tip = new GameObject("Tip", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+        tip.rectTransform.SetParent(canvasObject.transform, false);
+        tip.rectTransform.anchorMin = new Vector2(0.5f, 1f);
+        tip.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+        tip.rectTransform.pivot = new Vector2(0.5f, 1f);
+        tip.rectTransform.sizeDelta = new Vector2(1400f, 64f);
+        tip.rectTransform.anchoredPosition = new Vector2(0f, -36f);
+        tip.alignment = TextAnchor.MiddleCenter;
+        tip.font = KeyFont();
+        tip.fontSize = 32;
+        tip.fontStyle = FontStyle.Bold;
+        tip.color = Color.white;
+        tip.raycastTarget = false;
+        tip.text = "Press W A S D in order to ride the wormhole!";
+        tip.gameObject.SetActive(false);
+    }
+
+    /// <summary>First ride only: a one-line coach at the top (WebGL-safe built-in font).</summary>
+    void ShowTipOnce()
+    {
+        EnsureCanvas();
+        if (tip == null) return;
+        if (PlayerPrefs.GetInt(TipPref, 0) != 0) return;
+        PlayerPrefs.SetInt(TipPref, 1);
+        PlayerPrefs.Save();
+        tip.gameObject.SetActive(true);
+        tipUntil = Time.unscaledTime + 5.5f;
     }
 
     void RebuildChips()
@@ -319,7 +354,7 @@ public class WormholeTransit : MonoBehaviour
         foreach (Image chip in chips)
             if (chip != null) Destroy(chip.gameObject);
         chips.Clear();
-        arrows.Clear();
+        keyLabels.Clear();
         float width = 72f;
         float gap = 16f;
         float total = keys.Length * width + (keys.Length - 1) * gap;
@@ -331,7 +366,7 @@ public class WormholeTransit : MonoBehaviour
             chip.rectTransform.sizeDelta = new Vector2(width, width);
             chip.rectTransform.anchoredPosition = new Vector2(x, 220f);
             chip.raycastTarget = false;
-            AddArrow(chip.rectTransform, keys[i]);
+            AddKeyLabel(chip.rectTransform, keys[i]);
             chips.Add(chip);
             x += width + gap;
         }
@@ -348,48 +383,41 @@ public class WormholeTransit : MonoBehaviour
                 : new Color(family.r, family.g, family.b, 0.55f);
             chips[i].color = body;
             chips[i].rectTransform.localScale = Vector3.one * (current ? 1.12f : 1f);
-            if (i < arrows.Count)
-                arrows[i].color = done ? new Color(1f, 1f, 1f, 0.45f) : Color.white;
+            if (i < keyLabels.Count)
+                keyLabels[i].color = done ? new Color(1f, 1f, 1f, 0.45f) : Color.white;
         }
     }
 
-    void AddArrow(RectTransform chip, char key)
+    void AddKeyLabel(RectTransform chip, char key)
     {
-        var text = new GameObject("Arrow", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+        // Plain W/A/S/D — OS arrow glyphs are missing in the WebGL build.
+        var text = new GameObject("Key", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
         text.rectTransform.SetParent(chip, false);
         text.rectTransform.anchorMin = Vector2.zero;
         text.rectTransform.anchorMax = Vector2.one;
         text.rectTransform.offsetMin = text.rectTransform.offsetMax = Vector2.zero;
         text.alignment = TextAnchor.MiddleCenter;
-        text.font = ArrowFont();
-        text.fontSize = 40;
+        text.font = KeyFont();
+        text.fontSize = 42;
         text.fontStyle = FontStyle.Bold;
         text.color = Color.white;
         text.raycastTarget = false;
-        text.text = key == 'A' ? "←" : key == 'S' ? "↓" : key == 'D' ? "→" : "↑";
-        arrows.Add(text);
+        text.text = key.ToString();
+        keyLabels.Add(text);
     }
 
-    static Font ArrowFont()
+    static Font KeyFont()
     {
-        if (arrowFont != null) return arrowFont;
-        foreach (string name in new[] { "Helvetica Neue", "Helvetica", "Arial" })
-        {
-            Font font = Font.CreateDynamicFontFromOSFont(name, 48);
-            if (font != null && font.HasCharacter('↑'))
-            {
-                arrowFont = font;
-                return arrowFont;
-            }
-        }
-        arrowFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        return arrowFont;
+        if (keyFont != null) return keyFont;
+        keyFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        return keyFont;
     }
 
     void HideKeys()
     {
         foreach (Image chip in chips)
             if (chip != null) chip.gameObject.SetActive(false);
+        if (tip != null) tip.gameObject.SetActive(false);
     }
 
     void ReleaseShip()

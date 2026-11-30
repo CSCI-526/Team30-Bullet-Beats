@@ -25,6 +25,7 @@ public class LevelIntroCard : MonoBehaviour
     RectTransform root, card;
     BlurBackdrop backdrop;
     TextMeshProUGUI songLabel, difficultyLabel, lengthLabel, goalLabel, countLabel;
+    Image difficultyFrame;
     GameObject lengthGroup;
     float shownAt, goUntil = -1f;
     bool showing;
@@ -129,6 +130,14 @@ public class LevelIntroCard : MonoBehaviour
     {
         songLabel.text = level != null ? level.displayName : "YOUR SONG";
         difficultyLabel.text = ResultCard.DifficultyLabel(ScoreKeeper.SelectedDifficulty);
+        bool bonus = level != null && level.isBonus;
+        songLabel.color = bonus ? UITheme.BonusGold : UITheme.White;
+        difficultyLabel.color = bonus ? UITheme.BonusGold : UITheme.ElectricCyan;
+        if (difficultyFrame != null)
+        {
+            difficultyFrame.sprite = UITheme.Art(bonus ? "btn_orange_normal" : "btn_blue_normal");
+            difficultyFrame.color = bonus ? UITheme.BonusGold : Color.white;
+        }
         int seconds = LengthSeconds(level);
         lengthGroup.SetActive(seconds > 0);
         lengthLabel.text = $"{seconds} SECONDS";
@@ -139,6 +148,9 @@ public class LevelIntroCard : MonoBehaviour
     static int LengthSeconds(GameFlow.Level level)
     {
         if (level == null) return 0;
+        // Catalog music is only the opening 起 clip; Blue Minor's card shows the intended run time.
+        if (level.id == WrittenSongPlayer.LevelId)
+            return Mathf.CeilToInt(WrittenSongPlayer.DisplaySeconds);
         if (!string.IsNullOrEmpty(level.chartJson))
         {
             var file = Resources.Load<TextAsset>("Charts/" + ScriptedLevel.ChartName(level.chartJson, ScoreKeeper.SelectedDifficulty));
@@ -194,6 +206,7 @@ public class LevelIntroCard : MonoBehaviour
 
         // Difficulty pill | clock + length.
         RectTransform pill = Frame(card, "btn_blue_normal", new Vector2(240f, 84f), new Vector2(-190f, -40f));
+        difficultyFrame = pill.GetComponent<Image>();
         difficultyLabel = UITheme.Text(pill, "", 36f, UITheme.ElectricCyan);
         difficultyLabel.rectTransform.sizeDelta = new Vector2(220f, 60f);
 
