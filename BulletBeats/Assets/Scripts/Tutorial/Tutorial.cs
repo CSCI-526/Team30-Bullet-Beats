@@ -702,9 +702,8 @@ public class Tutorial : MonoBehaviour
         }
     }
 
-    // Bomb: once the star has landed, asteroids drift in very slowly far away, spread across the screen
-    // (far left, left, far right, plus a big red one). Collecting the Bomb blows them all up and
-    // EVERYTHING DESTROYED pops up.
+    // Bomb: three asteroids (two normal, one big red) appear far away and drift in very slowly, then
+    // the star comes. Collecting the Bomb blows them all up and EVERYTHING DESTROYED pops up.
     IEnumerator BombTry(Try result)
     {
         Bomb bomb = health.GetComponent<Bomb>();
@@ -717,19 +716,30 @@ public class Tutorial : MonoBehaviour
         ShowStep("bomb");
         LockShooter(true);
         harmless = true;
-        SlowAsteroids(9f); // about 9 s from appearing to arriving: they stay far out while the star is collected
-        var normals = new List<ChartTarget>();
-        var bigs = new List<ChartTarget>();
-        float clusterEnds = -1f;
+        const float drift = 12f; // seconds from appearing to arriving: they stay far out while the star is collected
+        SlowAsteroids(drift);
+        var cluster = new List<ChartTarget>();
+        bool spawning = false;
+        IEnumerator SpawnCluster()
+        {
+            // Two normal asteroids on the far sides and a big red one in the middle, all in one wave
+            // (SetNotes replaces the queue, so separate waves would wipe each other out).
+            spawning = true;
+            cluster.Clear();
+            float b(float extra) => (drift + extra) / Beat;
+            yield return SpawnWave(new[] { (b(0.1f), NoteLane.FarLeft), (b(0.2f), NoteLane.Left), (b(0.3f), NoteLane.FarRight) },
+                cluster, bigAt: 1);
+            spawning = false;
+        }
+        // If they drift all the way past before the star is collected, send another three.
         void KeepClusterInView()
         {
-            if (clusterEnds < 0f && GoalSpot == null) return; // the star hasn't landed yet
-            if (clusterEnds >= 0f && SongTime < clusterEnds - 2f * Beat) return;
-            clusterEnds = SongTime + 9.6f * Beat;
-            StartCoroutine(SpawnWave(new[] { (9.2f, NoteLane.FarLeft), (9.3f, NoteLane.Left), (9.4f, NoteLane.FarRight) }, normals));
-            StartCoroutine(SpawnWave(new[] { (9.6f, NoteLane.Right) }, bigs, big: true));
+            if (!spawning && cluster.TrueForAll(t => t == null)) StartCoroutine(SpawnCluster());
         }
 
+        // The asteroids come first; the star follows once they're on screen.
+        yield return SpawnCluster();
+        yield return WaitScaled(1f);
         yield return Collect(PowerUpPickup.Kind.Bomb, "BOMB", warnColor, () => bomb.Active, KeepClusterInView);
         yield return new WaitUntil(() => !bomb.Active);
         yield return centreCard.Pop("EVERYTHING DESTROYED", warnColor);
@@ -1002,17 +1012,18 @@ public class Tutorial : MonoBehaviour
     /// <summary>Queues notes (beats from now, lane) and waits until they have all spawned.
     /// With <paramref name="big"/>, every note in the wave is a big, unshootable asteroid; with
     /// <paramref name="turbo"/>, an orange two-shot one.</summary>
-    IEnumerator SpawnWave((float beats, NoteLane lane)[] wave, List<ChartTarget> into, bool big = false, bool turbo = false)
+    IEnumerator SpawnWave((float beats, NoteLane lane)[] wave, List<ChartTarget> into, bool big = false, bool turbo = false, int bigAt = -1)
     {
         if (spawner == null) yield break;
         var notes = new List<ChartNote>();
         float now = SongTime;
         float lastTime = now;
-        foreach (var (beats, lane) in wave)
+        for (int i = 0; i < wave.Length; i++)
         {
+            var (beats, lane) = wave[i];
             float time = now + beats * Beat;
             notes.Add(new ChartNote(time, 0, lane));
-            if (big) bigTimes.Add(time);
+            if (big || i == bigAt) bigTimes.Add(time);
             else if (turbo) turboTimes.Add(time);
             lastTime = Mathf.Max(lastTime, time);
         }
