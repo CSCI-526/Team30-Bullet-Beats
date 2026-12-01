@@ -70,9 +70,12 @@ public class RhythmSession : MonoBehaviour
     }
 
     bool begun;
+    float startDelaySeconds;
 
     /// <summary>Raised on each count-in beat with the beats left (3, 2, 1).</summary>
     public event System.Action<int> CountInBeat;
+    /// <summary>Raised when GO! should show — after the count-in, before any <see cref="startDelaySeconds"/> fly time.</summary>
+    public event System.Action Go;
 
     /// <summary>
     /// Loads <paramref name="level"/>'s clip and chart, then starts the count-in.
@@ -114,6 +117,7 @@ public class RhythmSession : MonoBehaviour
                 keepBpm = true;
             }
             beatClock.firstBeatOffset = level.firstBeatOffset;
+            startDelaySeconds = Mathf.Max(0f, level.startDelaySeconds);
         }
 
         if (level != null && level.music == null && !useMidi && level.id != GameFlow.CustomLevelId)
@@ -149,20 +153,22 @@ public class RhythmSession : MonoBehaviour
         beatClock.bpm = bpm;
         bool stemsLevel = AsteroidChoreography.HasStems(level);
         List<ChartNote> notes = null;
-        bool easyMidiChart = false;
-        string easyMidiName = EasyMidiChartName(level);
+        bool difficultyMidiChart = false;
+        string difficultyMidiName = DifficultyMidiChartName(level);
 
-        // Easy can use a hand-authored MIDI in Resources/Charts/<id>_easy.bytes (C/D/F/G → 4 lanes)
-        // even on stem songs — the mix still plays; stem asteroid baking is skipped for that run.
-        if (level != null && ScoreKeeper.SelectedDifficulty == Difficulty.Easy
-            && !string.IsNullOrEmpty(easyMidiName)
-            && MidiChartReader.TryLoadStreamingChart(easyMidiName, out notes, out float easyBpm))
+        // Per-difficulty MIDI in Resources/Charts/<id>_easy|_medium|_hard.bytes (C/D/F/G → 4 lanes).
+        // On stem songs this replaces stem spawning for that run; the mix still plays.
+        // Only try when the asset exists — FLAMES/FAR OUT Medium/Hard stay on stems.
+        if (level != null
+            && !string.IsNullOrEmpty(difficultyMidiName)
+            && Resources.Load<TextAsset>("Charts/" + difficultyMidiName) != null
+            && MidiChartReader.TryLoadStreamingChart(difficultyMidiName, out notes, out float midiBpm))
         {
-            easyMidiChart = true;
-            if (!keepBpm && easyBpm > 1f) bpm = easyBpm;
+            difficultyMidiChart = true;
+            if (!keepBpm && midiBpm > 1f) bpm = midiBpm;
             beatClock.bpm = bpm;
-            midiFileName = easyMidiName;
-            Debug.Log($"RhythmSession: {level.displayName} Easy — MIDI chart '{easyMidiName}' ({notes.Count} notes @ {bpm:0.#} BPM), audio '{musicClip?.name}' starts with the chart.", this);
+            midiFileName = difficultyMidiName;
+            Debug.Log($"RhythmSession: {level.displayName} {ScoreKeeper.SelectedDifficulty} — MIDI chart '{difficultyMidiName}' ({notes.Count} notes @ {bpm:0.#} BPM), audio '{musicClip?.name}' starts with the chart.", this);
         }
         // Stem levels are driven by AsteroidChoreography at runtime. Skip the spectrum/MIDI chart
         // so the two systems stay independent.
@@ -200,15 +206,15 @@ public class RhythmSession : MonoBehaviour
 
         if (notes != null && notes.Count > 0 && spawner != null)
         {
-            // Authored MIDI already has the intended density — don't thin with Easy's spectrum stride.
-            if (easyMidiChart) spawner.noteStride = 1;
-            spawner.SetNotes(notes, chartFromAudio && !easyMidiChart);
+            // Authored MIDI already has the intended density — don't thin with spectrum stride.
+            if (difficultyMidiChart) spawner.noteStride = 1;
+            spawner.SetNotes(notes, chartFromAudio && !difficultyMidiChart);
             if (metronome != null) metronome.SetChartNotes(spawner.Notes);
             chartEnd = notes[notes.Count - 1].time + chartOffsetSeconds + 2f;
         }
         if (stemsLevel && musicClip != null)
             chartEnd = Mathf.Max(chartEnd, musicClip.length + 2f);
-        if (easyMidiChart && musicClip != null)
+        if (difficultyMidiChart && musicClip != null)
             chartEnd = Mathf.Max(chartEnd, musicClip.length + 2f);
         beatClock.songLength = chartEnd;
         if (musicClip == null && chartEnd > 0f)
@@ -237,9 +243,9 @@ public class RhythmSession : MonoBehaviour
         choreography = spawner != null ? spawner.choreography : null;
         if (choreography != null)
         {
-            if (easyMidiChart)
+            if (difficultyMidiChart)
             {
-                // Clear any stems left from a previous Medium/Hard run. Otherwise
+                // Clear any stems left from a previous stem-level run. Otherwise
                 // ChartTargetSpawner.StemsDriving stays true and the MIDI chart never spawns.
                 choreography.Stop();
             }
@@ -252,11 +258,20 @@ public class RhythmSession : MonoBehaviour
         yield return StartCoroutine(CountInThenPlay());
     }
 
-    /// <summary>Resources/Charts name for an Easy MIDI chart, e.g. flames → flames_easy, far-out → far_out_easy.</summary>
-    static string EasyMidiChartName(GameFlow.Level level)
+    /// <summary>
+    /// Resources/Charts name for a per-difficulty MIDI chart, e.g. flames → flames_easy,
+    /// far-out → far_out_medium, jazzy-pop → jazzy_pop_hard. Null if the level has no id.
+    /// </summary>
+    static string DifficultyMidiChartName(GameFlow.Level level)
     {
         if (level == null || string.IsNullOrEmpty(level.id)) return null;
-        return level.id.Replace('-', '_') + "_easy";
+        string id = level.id.Replace('-', '_');
+        return ScoreKeeper.SelectedDifficulty switch
+        {
+            Difficulty.Easy => id + "_easy",
+            Difficulty.Difficult => id + "_hard",
+            _ => id + "_medium"
+        };
     }
 
     static AudioClip FindSongAudio(string midiFileName)
@@ -308,6 +323,12 @@ public class RhythmSession : MonoBehaviour
             beatClock.ResetBeatTracking();
             if (metronome != null) metronome.RewindNotes();
             if (prepared != null) yield return prepared;
+            // GO! then optional fly time with controls on, before song + chart begin together.
+            if (startDelaySeconds > 0f)
+            {
+                Go?.Invoke();
+                yield return WaitDsp(startDelaySeconds);
+            }
             musicSource.Play();
             Debug.Log($"RhythmSession: playing {musicSource.clip.name} (listeners {CountEnabledListeners()}, pause {AudioListener.pause}).", this);
         }
