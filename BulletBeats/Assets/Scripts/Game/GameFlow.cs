@@ -38,6 +38,8 @@ public class GameFlow : MonoBehaviour
         public float bpm;
         [Tooltip("Seconds from the start of the file to beat 1. 0 if the downbeat is at the start.")]
         public float firstBeatOffset;
+        [Tooltip("After GO!, the player flies this many seconds with no song or chart, then both start together.")]
+        public float startDelaySeconds;
         [Tooltip("Hand-made charts in Resources/Charts: <name>_easy, <name>_medium, <name>_hard. Empty builds the chart from MIDI or the song.")]
         public string chartJson;
         [Tooltip("Chart rating, 1 to 10, for the Easy / Medium / Hard charts of this song.")]
@@ -68,7 +70,7 @@ public class GameFlow : MonoBehaviour
     /// The only songs the game shows, in this order (Level Select, level numbers and Next Level follow it). A song
     /// in the catalog that isn't listed here stays hidden until it is ready: add its id here to show it again.
     /// </summary>
-    public static readonly string[] ShownLevelIds = { "pink-panther", "cheat-codes", "cut-it-out", "boogie-shoes", "flames", "far-out" };
+    public static readonly string[] ShownLevelIds = { "pink-panther", "cheat-codes", "cut-it-out", "boogie-shoes", "flames", "far-out", "jazzy-pop" };
     [Tooltip("Level length in seconds while BeatClock has no song. 0 = never ends by time.")]
     public float levelLengthSeconds = 90f;
     [Tooltip("If off, running out of health does not end the level (for testing).")]

@@ -41,12 +41,20 @@ public class LevelIntroCard : MonoBehaviour
 
     void OnEnable()
     {
-        if (session != null) session.CountInBeat += OnCountInBeat;
+        if (session != null)
+        {
+            session.CountInBeat += OnCountInBeat;
+            session.Go += OnGo;
+        }
     }
 
     void OnDisable()
     {
-        if (session != null) session.CountInBeat -= OnCountInBeat;
+        if (session != null)
+        {
+            session.CountInBeat -= OnCountInBeat;
+            session.Go -= OnGo;
+        }
     }
 
     void OnDestroy()
@@ -79,14 +87,9 @@ public class LevelIntroCard : MonoBehaviour
         BeatClock clock = BeatClock.Instance;
         bool songStarted = clock != null && clock.IsMusicPlaying;
 
+        // Normal levels: GO! when the song starts. Levels with a post-GO fly delay already called OnGo.
         if (songStarted && goUntil < 0f)
-        {
-            // The song is on: GO!, clear the blur, then hide.
-            goUntil = Time.unscaledTime + goSeconds;
-            card.gameObject.SetActive(false);
-            backdrop.Hide();
-            SetCount("GO!", UITheme.ImpactOrange);
-        }
+            ShowGo();
         bool goDone = goUntil >= 0f && Time.unscaledTime >= goUntil;
         // Gone after GO!, or if the level ended or never started a count-in.
         if (goDone || flow.State != GameState.Playing || Time.time - shownAt > showSeconds + GiveUpSeconds)
@@ -108,6 +111,17 @@ public class LevelIntroCard : MonoBehaviour
         if (!showing || goUntil >= 0f) return;
         card.gameObject.SetActive(false);
         SetCount(beatsLeft.ToString(), UITheme.White);
+    }
+
+    void OnGo() => ShowGo();
+
+    void ShowGo()
+    {
+        if (!showing || goUntil >= 0f) return;
+        goUntil = Time.unscaledTime + goSeconds;
+        card.gameObject.SetActive(false);
+        backdrop.Hide();
+        SetCount("GO!", UITheme.ImpactOrange);
     }
 
     void SetCount(string text, Color color)
