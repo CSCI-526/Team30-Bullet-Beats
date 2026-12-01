@@ -4,13 +4,19 @@ using UnityEngine;
 
 /// <summary>
 /// Minimal Type-0/1 MIDI reader for a single usable note track.
-/// Maps pitch 36 → Left and 38 → Right; other pitches are ignored.
+/// Drum files: pitch 36 → Left, 38 → Right. Melodic files: C/D/F/G → four
+/// columns left→right (FarLeft, Left, Right, FarRight); other pitches snap to the nearest of those.
 /// </summary>
 public static class MidiChartReader
 {
     public const int PitchLeft = 36;  // kick
     public const int PitchRight = 38; // snare
-    public const int MelodicSplitPitch = 60; // middle C, for files without drums
+    /// <summary>Melodic chart pitches left→right: C, D, F, G.</summary>
+    public static readonly int[] MelodicPitches = { 60, 62, 65, 67 };
+    static readonly NoteLane[] MelodicLanes =
+    {
+        NoteLane.FarLeft, NoteLane.Left, NoteLane.Right, NoteLane.FarRight
+    };
 
     public static bool TryLoadStreamingChart(string fileName, out List<ChartNote> notes, out float bpm)
     {
@@ -132,15 +138,15 @@ public static class MidiChartReader
             }
             else
             {
-                // Melodic file (no kick/snare): low notes left, high notes right.
-                lane = pitch < MelodicSplitPitch ? NoteLane.Left : NoteLane.Right;
+                // Melodic file: four pitches → four spawn columns left→right.
+                lane = LaneForMelodicPitch(pitch);
             }
             if (!seen.Add((tick, lane))) continue;
             notes.Add(new ChartNote(TicksToSeconds(tick, division, tempoMap), pitch, lane));
         }
 
         notes.Sort((a, b) => a.time.CompareTo(b.time));
-        Debug.Log($"MIDI parsed ({format}): {notes.Count} chart notes @ {bpm:0.##} BPM ({(hasDrums ? "drums 36/38" : "melodic split")}).");
+        Debug.Log($"MIDI parsed ({format}): {notes.Count} chart notes @ {bpm:0.##} BPM ({(hasDrums ? "drums 36/38" : "melodic C/D/F/G → 4 lanes")}).");
         return notes.Count > 0;
     }
 
@@ -158,6 +164,29 @@ public static class MidiChartReader
         }
         lane = default;
         return false;
+    }
+
+    /// <summary>
+    /// Maps a melodic MIDI pitch to a column: C→FarLeft, D→Left, F→Right, G→FarRight.
+    /// Off-scale pitches (and other octaves) snap to the nearest of those four.
+    /// </summary>
+    public static NoteLane LaneForMelodicPitch(int pitch)
+    {
+        int pc = ((pitch % 12) + 12) % 12;
+        int best = 0;
+        int bestDist = int.MaxValue;
+        for (int i = 0; i < MelodicPitches.Length; i++)
+        {
+            int target = MelodicPitches[i] % 12;
+            int d = System.Math.Abs(pc - target);
+            d = System.Math.Min(d, 12 - d);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                best = i;
+            }
+        }
+        return MelodicLanes[best];
     }
 
     static float TicksToSeconds(long tick, int division, List<(long tick, int usPerQuarter)> tempoMap)

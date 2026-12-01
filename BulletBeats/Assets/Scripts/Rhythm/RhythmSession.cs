@@ -149,10 +149,24 @@ public class RhythmSession : MonoBehaviour
         beatClock.bpm = bpm;
         bool stemsLevel = AsteroidChoreography.HasStems(level);
         List<ChartNote> notes = null;
+        bool easyMidiChart = false;
+        string easyMidiName = EasyMidiChartName(level);
 
+        // Easy can use a hand-authored MIDI in Resources/Charts/<id>_easy.bytes (C/D/F/G → 4 lanes)
+        // even on stem songs — the mix still plays; stem asteroid baking is skipped for that run.
+        if (level != null && ScoreKeeper.SelectedDifficulty == Difficulty.Easy
+            && !string.IsNullOrEmpty(easyMidiName)
+            && MidiChartReader.TryLoadStreamingChart(easyMidiName, out notes, out float easyBpm))
+        {
+            easyMidiChart = true;
+            if (!keepBpm && easyBpm > 1f) bpm = easyBpm;
+            beatClock.bpm = bpm;
+            midiFileName = easyMidiName;
+            Debug.Log($"RhythmSession: {level.displayName} Easy — MIDI chart '{easyMidiName}' ({notes.Count} notes @ {bpm:0.#} BPM), audio '{musicClip?.name}' starts with the chart.", this);
+        }
         // Stem levels are driven by AsteroidChoreography at runtime. Skip the spectrum/MIDI chart
         // so the two systems stay independent.
-        if (level != null && !string.IsNullOrEmpty(level.chartJson))
+        else if (level != null && !string.IsNullOrEmpty(level.chartJson))
         {
             ScriptedLevel scripted = spawner.gameObject.AddComponent<ScriptedLevel>();
             if (scripted.Load(ScriptedLevel.ChartName(level.chartJson, ScoreKeeper.SelectedDifficulty), out List<ChartNote> shots) && metronome != null)
@@ -186,11 +200,15 @@ public class RhythmSession : MonoBehaviour
 
         if (notes != null && notes.Count > 0 && spawner != null)
         {
-            spawner.SetNotes(notes, chartFromAudio);
+            // Authored MIDI already has the intended density — don't thin with Easy's spectrum stride.
+            if (easyMidiChart) spawner.noteStride = 1;
+            spawner.SetNotes(notes, chartFromAudio && !easyMidiChart);
             if (metronome != null) metronome.SetChartNotes(spawner.Notes);
             chartEnd = notes[notes.Count - 1].time + chartOffsetSeconds + 2f;
         }
         if (stemsLevel && musicClip != null)
+            chartEnd = Mathf.Max(chartEnd, musicClip.length + 2f);
+        if (easyMidiChart && musicClip != null)
             chartEnd = Mathf.Max(chartEnd, musicClip.length + 2f);
         beatClock.songLength = chartEnd;
         if (musicClip == null && chartEnd > 0f)
@@ -218,9 +236,27 @@ public class RhythmSession : MonoBehaviour
 
         choreography = spawner != null ? spawner.choreography : null;
         if (choreography != null)
-            yield return choreography.Load(level);
+        {
+            if (easyMidiChart)
+            {
+                // Clear any stems left from a previous Medium/Hard run. Otherwise
+                // ChartTargetSpawner.StemsDriving stays true and the MIDI chart never spawns.
+                choreography.Stop();
+            }
+            else
+            {
+                yield return choreography.Load(level);
+            }
+        }
 
         yield return StartCoroutine(CountInThenPlay());
+    }
+
+    /// <summary>Resources/Charts name for an Easy MIDI chart, e.g. flames → flames_easy, far-out → far_out_easy.</summary>
+    static string EasyMidiChartName(GameFlow.Level level)
+    {
+        if (level == null || string.IsNullOrEmpty(level.id)) return null;
+        return level.id.Replace('-', '_') + "_easy";
     }
 
     static AudioClip FindSongAudio(string midiFileName)
