@@ -35,11 +35,36 @@ public class BeatClock : MonoBehaviour
     [Tooltip("Song length in seconds. 0 = the music clip's length. Longer keeps the clock running after the clip ends.")]
     public float songLength = 0f;
 
-    public float SongLength => Mathf.Max(songLength, HasMusic ? music.clip.length : 0f);
+    public float SongLength => external ? externalLength : Mathf.Max(songLength, HasMusic ? music.clip.length : 0f);
 
     bool musicStarted;
     float clipEndedAt = -1f;
     float lastPlaybackTime;
+    bool external;
+    float externalTime;
+    float externalLength;
+
+    /// <summary>Song time is the stitched timeline from <see cref="PlayExternal"/>, not one clip.</summary>
+    public bool TimelineIsExternal => external;
+
+    /// <summary>
+    /// Song time is driven by the caller instead of one clip. Used when several clips are
+    /// stitched onto a single timeline. <see cref="HasMusic"/> still needs a clip on <see cref="music"/>.
+    /// </summary>
+    public void PlayExternal(float length)
+    {
+        external = true;
+        externalLength = Mathf.Max(0.01f, length);
+        externalTime = 0f;
+        musicStarted = true;
+        clipEndedAt = -1f;
+    }
+
+    public void SetExternal(float time, float length)
+    {
+        externalTime = Mathf.Max(0f, time);
+        externalLength = Mathf.Max(0.01f, length);
+    }
 
     // While the music's pitch is changed (slow motion), the web build reports the playback position
     // wrong: too slow, then a jump forward once the pitch is back to 1. So from the first pitch change
@@ -47,7 +72,9 @@ public class BeatClock : MonoBehaviour
     bool counting;
     float countedTime;
 
-    public bool IsMusicPlaying => HasMusic && (music.isPlaying || (musicStarted && SongTime < SongLength));
+    public bool IsMusicPlaying => external
+        ? externalTime < externalLength - 0.02f
+        : HasMusic && (music.isPlaying || (musicStarted && SongTime < SongLength));
 
     /// <summary>
     /// Song timeline in seconds. Follows <see cref="music"/> once it has a clip; otherwise
@@ -57,6 +84,7 @@ public class BeatClock : MonoBehaviour
     {
         get
         {
+            if (external) return externalTime;
             if (HasMusic)
             {
                 if (clipEndedAt >= 0f)

@@ -53,6 +53,9 @@ public class PlayerMovement : MonoBehaviour
     public static float SizeScale { get; private set; } = 1f;
 
     Vector2 offset, appliedOffset, dashFrom, dashTo;
+    bool shuttle, shuttleBoost;
+    Vector2 shuttleNudge;
+    float forward, appliedForward;
     float dashTime = float.MaxValue;
     float invulnerableUntil = float.NegativeInfinity;
     float lastIFramesAt = float.NegativeInfinity;
@@ -73,8 +76,63 @@ public class PlayerMovement : MonoBehaviour
         offset = OffsetOf(Current);
     }
 
+    /// <summary>Written Song tunnel. The ship wobbles instead of parking on W A S D.</summary>
+    public void BeginShuttle()
+    {
+        shuttle = true;
+        shuttleBoost = false;
+        shuttleNudge = Vector2.zero;
+    }
+
+    /// <summary>Sequence done: the ship steadies and surges ahead down the tunnel.</summary>
+    public void BoostShuttle()
+    {
+        if (shuttle) shuttleBoost = true;
+    }
+
+    /// <summary>Glides back to S (the start stand) when the tunnel ends.</summary>
+    public void EndShuttle()
+    {
+        if (!shuttle) return;
+        shuttle = false;
+        shuttleBoost = false;
+        Current = Spot.Bottom;
+        dashFrom = offset;
+        dashTo = OffsetOf(Spot.Bottom);
+        dashTime = 0f;
+    }
+
+    /// <summary>A weave inside the tunnel, not a dash to a stand.</summary>
+    public void ShuttleNudge(Vector2 push)
+    {
+        shuttleNudge += push;
+        shuttleNudge = Vector2.ClampMagnitude(shuttleNudge, 7.5f);
+    }
+
     void Update()
     {
+        forward = Mathf.MoveTowards(forward, shuttleBoost ? 9f : 0f, Time.deltaTime * (shuttleBoost ? 7f : 14f));
+        ApplyForward(forward);
+
+        if (shuttle)
+        {
+            float w = Time.time;
+            Vector2 wobble = new Vector2(
+                Mathf.Sin(w * 1.7f) * 1.5f + Mathf.Sin(w * 2.8f) * 0.55f,
+                Mathf.Cos(w * 1.25f) * 1.15f);
+            if (shuttleBoost)
+            {
+                // Steady, with a fine high-speed shake.
+                wobble = wobble * 0.15f + new Vector2(Mathf.Sin(w * 41f), Mathf.Cos(w * 37f)) * 0.12f;
+                shuttleNudge = Vector2.Lerp(shuttleNudge, new Vector2(0f, 3f), 1f - Mathf.Exp(-3f * Time.deltaTime));
+            }
+            else
+                shuttleNudge = Vector2.Lerp(shuttleNudge, Vector2.zero, 1f - Mathf.Exp(-2.4f * Time.deltaTime));
+            offset = wobble + shuttleNudge;
+            ApplyOffset(offset);
+            return;
+        }
+
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null && TryReadPress(keyboard, out Spot pressed))
         {
@@ -95,10 +153,10 @@ public class PlayerMovement : MonoBehaviour
     static bool TryReadPress(Keyboard keyboard, out Spot spot)
     {
         spot = Spot.Bottom;
-        if (keyboard.wKey.wasPressedThisFrame) spot = Spot.Center;
-        else if (keyboard.aKey.wasPressedThisFrame) spot = Spot.Left;
-        else if (keyboard.sKey.wasPressedThisFrame) spot = Spot.Bottom;
-        else if (keyboard.dKey.wasPressedThisFrame) spot = Spot.Right;
+        if (keyboard.wKey.wasPressedThisFrame || keyboard.upArrowKey.wasPressedThisFrame) spot = Spot.Center;
+        else if (keyboard.aKey.wasPressedThisFrame || keyboard.leftArrowKey.wasPressedThisFrame) spot = Spot.Left;
+        else if (keyboard.sKey.wasPressedThisFrame || keyboard.downArrowKey.wasPressedThisFrame) spot = Spot.Bottom;
+        else if (keyboard.dKey.wasPressedThisFrame || keyboard.rightArrowKey.wasPressedThisFrame) spot = Spot.Right;
         else return false;
         return true;
     }
@@ -179,8 +237,9 @@ public class PlayerMovement : MonoBehaviour
     {
         Vector3 rightAxis = axesFrom != null ? axesFrom.right : Vector3.right;
         Vector3 upAxis = axesFrom != null ? axesFrom.up : Vector3.up;
+        Vector3 ahead = axesFrom != null ? axesFrom.forward : Vector3.forward;
         Vector2 delta = OffsetOf(spot) - appliedOffset;
-        return transform.position + rightAxis * delta.x + upAxis * delta.y;
+        return transform.position - ahead * appliedForward + rightAxis * delta.x + upAxis * delta.y;
     }
 
     void ApplyOffset(Vector2 newOffset)
@@ -192,5 +251,14 @@ public class PlayerMovement : MonoBehaviour
         Vector3 upAxis = axesFrom != null ? axesFrom.up : Vector3.up;
         transform.position += rightAxis * delta.x + upAxis * delta.y;
         appliedOffset = newOffset;
+    }
+
+    void ApplyForward(float next)
+    {
+        float delta = next - appliedForward;
+        if (delta == 0f) return;
+        Vector3 ahead = axesFrom != null ? axesFrom.forward : Vector3.forward;
+        transform.position += ahead * delta;
+        appliedForward = next;
     }
 }

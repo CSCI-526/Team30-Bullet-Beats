@@ -31,10 +31,13 @@ public class SongSelectScreen : UIScreen
     readonly TextMeshProUGUI[] rowLabels = new TextMeshProUGUI[3];
     readonly Image[] rowFrames = new Image[3];
     Image upArrow, downArrow;
-    TextMeshProUGUI detailTitle, detailBest;
+    TextMeshProUGUI detailTitle, detailBonus, detailBest, difficultyLabel;
     readonly PixelButton[] difficultyButtons = new PixelButton[3];
     Coroutine launching;
     Image cover, coverBars;
+    RectTransform coverFrame;
+    /// <summary>How far cover + title block drop when BONUS sits above the thumbnail.</summary>
+    const float BonusLayoutDrop = 48f;
 
     int index;
     int? difficulty;
@@ -140,40 +143,46 @@ public class SongSelectScreen : UIScreen
 
     void BuildDetails()
     {
-        details = PixelPanel.Create(Content, new Vector2(820f, 630f), new Vector2(390f, -25f), "Details");
+        details = PixelPanel.Create(Content, new Vector2(820f, 700f), new Vector2(390f, -70f), "Details");
+
+        // BONUS sits above the cover; cover drops when it shows so nothing overlaps.
+        detailBonus = UITheme.Text(details, "BONUS", 28f, UITheme.BonusGold);
+        detailBonus.rectTransform.sizeDelta = new Vector2(760f, 36f);
+        detailBonus.rectTransform.anchoredPosition = new Vector2(0f, 318f);
+        detailBonus.gameObject.SetActive(false);
 
         // Song cover (Resources/UI/Art/cover_<song id>.png, square) in a pixel frame; the equalizer shows if a song has none.
-        RectTransform art = PixelPanel.Create(details, new Vector2(270f, 270f), new Vector2(0f, 135f), "SongArt");
-        coverBars = PixelArt.IconImage(art, PixelArt.Icon.Equalizer, 150f, UITheme.ElectricCyan);
+        coverFrame = PixelPanel.Create(details, new Vector2(270f, 270f), new Vector2(0f, 180f), "SongArt");
+        coverBars = PixelArt.IconImage(coverFrame, PixelArt.Icon.Equalizer, 150f, UITheme.ElectricCyan);
         coverBars.rectTransform.anchoredPosition = Vector2.zero;
         cover = new GameObject("Cover", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        cover.rectTransform.SetParent(art, false);
+        cover.rectTransform.SetParent(coverFrame, false);
         cover.rectTransform.sizeDelta = new Vector2(246f, 246f);
         cover.preserveAspect = true;
         cover.raycastTarget = false;
 
         detailTitle = UITheme.Text(details, "", 50f, UITheme.White);
         detailTitle.rectTransform.sizeDelta = new Vector2(760f, 70f);
-        detailTitle.rectTransform.anchoredPosition = new Vector2(0f, -45f);
+        detailTitle.rectTransform.anchoredPosition = new Vector2(0f, 0f);
         detailTitle.enableAutoSizing = true;
         detailTitle.fontSizeMin = 28f;
         detailTitle.fontSizeMax = 50f;
 
         detailBest = UITheme.Text(details, "", 26f, UITheme.AccentYellow, display: false);
         detailBest.rectTransform.sizeDelta = new Vector2(760f, 40f);
-        detailBest.rectTransform.anchoredPosition = new Vector2(0f, -100f);
+        detailBest.rectTransform.anchoredPosition = new Vector2(0f, -55f);
 
-        TextMeshProUGUI label = UITheme.Text(details, "DIFFICULTY", 26f, UITheme.MutedGrey);
-        label.rectTransform.sizeDelta = new Vector2(760f, 40f);
-        label.rectTransform.anchoredPosition = new Vector2(0f, -160f);
+        difficultyLabel = UITheme.Text(details, "DIFFICULTY", 26f, UITheme.MutedGrey);
+        difficultyLabel.rectTransform.sizeDelta = new Vector2(760f, 40f);
+        difficultyLabel.rectTransform.anchoredPosition = new Vector2(0f, -115f);
 
         string[] names = { "EASY", "MEDIUM", "HARD" };
         for (int i = 0; i < 3; i++)
         {
             int d = i;
             difficultyButtons[i] = PixelButton.Create(details, names[i], () => StartWith(d),
-                UITheme.ButtonStyle.Secondary, 230f, 80f, -230f, 30f);
-            ((RectTransform)difficultyButtons[i].transform).anchoredPosition = new Vector2(-245f + 245f * i, -230f);
+                UITheme.ButtonStyle.Secondary, 230f, 80f, -185f, 30f);
+            ((RectTransform)difficultyButtons[i].transform).anchoredPosition = new Vector2(-245f + 245f * i, -185f);
             difficultyButtons[i].Button.navigation = new Navigation { mode = Navigation.Mode.None };
         }
 
@@ -337,18 +346,36 @@ public class SongSelectScreen : UIScreen
             GameFlow.Level level = Levels[song];
             rowLabels[i].text = GameFlow.CanLoad(level) ? level.displayName : level.displayName + " (soon)";
             bool highlighted = song == index;
-            rowFrames[i].GetComponent<PixelButton>().SetStyle(highlighted ? UITheme.ButtonStyle.SolidOrange : UITheme.ButtonStyle.Secondary);
+            UITheme.ButtonStyle rowStyle = level.isBonus
+                ? (highlighted ? UITheme.ButtonStyle.SolidGold : UITheme.ButtonStyle.Gold)
+                : (highlighted ? UITheme.ButtonStyle.SolidOrange : UITheme.ButtonStyle.Secondary);
+            rowFrames[i].GetComponent<PixelButton>().SetStyle(rowStyle);
             rowLabels[i].fontSize = highlighted ? 34f : 26f;
+            rowLabels[i].color = level.isBonus && !highlighted ? UITheme.BonusGold : UITheme.White;
         }
         upArrow.enabled = first > 0;
         downArrow.enabled = first + 3 < Levels.Length;
 
         GameFlow.Level selected = Levels[index];
+        bool bonus = selected.isBonus;
+        float drop = bonus ? BonusLayoutDrop : 0f;
+        detailBonus.gameObject.SetActive(bonus);
+        coverFrame.anchoredPosition = new Vector2(0f, 180f - drop);
         detailTitle.text = selected.displayName;
+        detailTitle.color = bonus ? UITheme.BonusGold : UITheme.White;
+        detailTitle.rectTransform.anchoredPosition = new Vector2(0f, -drop);
+        detailBest.rectTransform.anchoredPosition = new Vector2(0f, -55f - drop);
+        difficultyLabel.rectTransform.anchoredPosition = new Vector2(0f, -115f - drop);
+        for (int i = 0; i < 3; i++)
+            ((RectTransform)difficultyButtons[i].transform).anchoredPosition =
+                new Vector2(-245f + 245f * i, -185f - drop);
+
         Sprite coverArt = Resources.Load<Sprite>("UI/Art/cover_" + selected.id);
         cover.sprite = coverArt;
         cover.enabled = coverArt != null;
         coverBars.enabled = coverArt == null;
+        if (coverBars != null)
+            coverBars.color = bonus ? UITheme.BonusGold : UITheme.ElectricCyan;
         if (difficulty.HasValue)
         {
             int high = ScoreKeeper.GetHighScore(selected, (Difficulty)difficulty.Value);
@@ -357,7 +384,12 @@ public class SongSelectScreen : UIScreen
         else detailBest.text = "PICK A DIFFICULTY";
 
         for (int i = 0; i < 3; i++)
-            difficultyButtons[i].SetStyle(difficulty == i ? UITheme.ButtonStyle.Primary : UITheme.ButtonStyle.Secondary);
+        {
+            bool picked = difficulty == i;
+            difficultyButtons[i].SetStyle(bonus
+                ? (picked ? UITheme.ButtonStyle.SolidGold : UITheme.ButtonStyle.Gold)
+                : (picked ? UITheme.ButtonStyle.Primary : UITheme.ButtonStyle.Secondary));
+        }
     }
 
     static RectTransform Art(Transform parent, string art, float width, float height = 0f)

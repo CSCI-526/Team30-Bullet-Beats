@@ -7,12 +7,15 @@ public struct ChartNote
     /// <summary>MIDI pitch (e.g. 36 kick, 38 snare).</summary>
     public int pitch;
     public NoteLane lane;
+    /// <summary>Spawn as a turbo (orange) asteroid; usually from a consecutive note pair.</summary>
+    public bool turbo;
 
-    public ChartNote(float time, int pitch, NoteLane lane)
+    public ChartNote(float time, int pitch, NoteLane lane, bool turbo = false)
     {
         this.time = time;
         this.pitch = pitch;
         this.lane = lane;
+        this.turbo = turbo;
     }
 }
 

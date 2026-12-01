@@ -57,7 +57,9 @@ public class PixelButton : MonoBehaviour, IPointerEnterHandler, IPointerExitHand
     public void SetStyle(UITheme.ButtonStyle style)
     {
         string art = UITheme.ButtonArt(style);
-        GetComponent<Image>().sprite = UITheme.Art(art + "_normal");
+        Image image = GetComponent<Image>();
+        image.sprite = UITheme.Art(art + "_normal");
+        image.color = UITheme.ButtonTint(style);
         Button.spriteState = new SpriteState
         {
             highlightedSprite = UITheme.Art(art + "_hover"),
