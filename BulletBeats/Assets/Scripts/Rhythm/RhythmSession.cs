@@ -158,7 +158,7 @@ public class RhythmSession : MonoBehaviour
 
         // Per-difficulty MIDI in Resources/Charts/<id>_easy|_medium|_hard.bytes (C/D/F/G → 4 lanes).
         // On stem songs this replaces stem spawning for that run; the mix still plays.
-        // Only try when the asset exists — levels without a chart asset keep their normal path.
+        // Only try when the asset exists — FLAMES/FAR OUT Medium/Hard stay on stems.
         if (level != null
             && !string.IsNullOrEmpty(difficultyMidiName)
             && Resources.Load<TextAsset>("Charts/" + difficultyMidiName) != null
