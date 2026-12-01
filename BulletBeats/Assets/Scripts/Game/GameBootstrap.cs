@@ -42,6 +42,8 @@ static class GameBootstrap
             health.gameObject.AddComponent<HealthHUD>();
         if (health.GetComponent<ShipDamageFlash>() == null)
             health.gameObject.AddComponent<ShipDamageFlash>();
+        if (health.GetComponent<ShipThrusters>() == null)
+            health.gameObject.AddComponent<ShipThrusters>();
 
         if (Object.FindFirstObjectByType<GameFlow>() == null)
             new GameObject("GameFlow", typeof(GameFlow), typeof(GameMenus));

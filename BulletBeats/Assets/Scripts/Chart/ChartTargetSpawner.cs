@@ -80,6 +80,8 @@ public class ChartTargetSpawner : MonoBehaviour
     [Header("Prefab")]
     [Tooltip("Optional. Empty = spawn a simple cube placeholder.")]
     public ChartTarget targetPrefab;
+    [Tooltip("Model shown for each asteroid when there is no prefab. Empty = a cube.")]
+    public GameObject asteroidModel;
     public float targetScale = 4.4f;
     [Tooltip("Colour of normal asteroids (turbo asteroids use turboColor).")]
     public Color asteroidColor = new Color(0.62f, 0.66f, 0.74f);
@@ -561,10 +563,31 @@ public class ChartTargetSpawner : MonoBehaviour
             rb.useGravity = false;
             target = go.AddComponent<ChartTarget>();
             var renderer = go.GetComponent<MeshRenderer>();
+            MeshFilter model = asteroidModel != null ? asteroidModel.GetComponentInChildren<MeshFilter>(true) : null;
+            Material modelMaterial = null;
+            if (model != null && model.sharedMesh != null)
+            {
+                // Same overall size as the cube it replaces, whatever size the model was made at.
+                Mesh mesh = model.sharedMesh;
+                Bounds b = mesh.bounds;
+                go.GetComponent<MeshFilter>().sharedMesh = mesh;
+                go.transform.localScale = Vector3.one * (targetScale / Mathf.Max(0.0001f, Mathf.Max(b.size.x, b.size.y, b.size.z)));
+                if (col is BoxCollider box)
+                {
+                    box.center = b.center;
+                    box.size = b.size;
+                }
+                Renderer modelRenderer = model.GetComponent<Renderer>();
+                if (modelRenderer != null) modelMaterial = modelRenderer.sharedMaterial;
+            }
             if (renderer != null)
             {
-                Material material = NewAsteroidMaterial();
-                if (material != null) renderer.material = material;
+                if (modelMaterial != null) renderer.sharedMaterial = modelMaterial;
+                else
+                {
+                    Material material = NewAsteroidMaterial();
+                    if (material != null) renderer.material = material;
+                }
             }
         }
 

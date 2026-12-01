@@ -1,7 +1,8 @@
 using UnityEngine;
+using UnityEngine;
 
 /// <summary>
-/// Looks only: the ship blasting apart when the last life is lost. Hides the ship, then plays a white-hot
+/// Looks only: the ship blasting apart
 /// flash, an orange fireball, sparks, embers and spinning chunks that are small copies of the ship's own
 /// meshes, all gone in about 1.3 s. Built from code with the existing BurstAdditive material, so it needs
 /// no new art. <see cref="GameFlow"/> calls <see cref="Play"/> before the lose screen.
@@ -45,9 +46,23 @@ public static class ShipExplosion
         Vector3 pos = body.center;
         float r0 = found ? Mathf.Max(body.extents.x, body.extents.y) : 1f;
 
-        // Shards copy the ship's look, so read its mesh and material before hiding it.
-        Mesh shardMesh = biggest != null ? biggest.sharedMesh : null;
-        Material shardMaterial = biggest != null ? biggest.GetComponent<Renderer>().sharedMaterial : null;
+        // Shards are cubes in the hull material, so read it before hiding the hull.
+        Mesh shardMesh = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+        Material hullMaterial = biggest != null ? biggest.GetComponent<Renderer>().sharedMaterial : null;
+        Material shardMaterial = null;
+        if (hullMaterial != null)
+        {
+            // Plain white: the hull's shader without its textures. The shader keywords stay as they are, so this
+            // draws with the variant the hull already uses (a new variant shows as cyan while the editor compiles it).
+            shardMaterial = new Material(hullMaterial) { name = "ShipShard" };
+            foreach (string texture in new[] { "_BaseMap", "_MainTex", "_BumpMap", "_OcclusionMap", "_EmissionMap" })
+                if (shardMaterial.HasProperty(texture)) shardMaterial.SetTexture(texture, null);
+            if (shardMaterial.HasProperty("_MetallicGlossMap") && shardMaterial.GetTexture("_MetallicGlossMap") != null)
+                shardMaterial.SetTexture("_MetallicGlossMap", Texture2D.blackTexture); // matte, not mirror-like
+            if (shardMaterial.HasProperty("_BaseColor")) shardMaterial.SetColor("_BaseColor", Color.white);
+            if (shardMaterial.HasProperty("_Color")) shardMaterial.SetColor("_Color", Color.white);
+            Object.Destroy(shardMaterial, Lifetime + 0.5f);
+        }
         foreach (Renderer r in ship.GetComponentsInChildren<Renderer>()) r.enabled = false;
 
         var root = new GameObject("ShipExplosion");
@@ -187,7 +202,7 @@ public static class ShipExplosion
     }
 
     /// <summary>Round soft dot, bright centre, no hard edge.</summary>
-    static Texture2D SoftDot()
+    internal static Texture2D SoftDot()
     {
         if (softDot != null) return softDot;
         const int n = 32;
