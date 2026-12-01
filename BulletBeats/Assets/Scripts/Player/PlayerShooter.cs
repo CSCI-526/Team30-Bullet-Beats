@@ -114,6 +114,51 @@ public class PlayerShooter : MonoBehaviour
     void Start()
     {
         if (aimCamera == null) aimCamera = DisplayCamera.Find();
+        FindGunHinge();
+    }
+
+    Vector3 hingeOnGun, hingeOnShip;
+    Quaternion barrelToForward = Quaternion.identity;
+
+    /// <summary>
+    /// The gun turns around the end of its model nearest the camera, wherever the model sits under the pivot.
+    /// </summary>
+    void FindGunHinge()
+    {
+        if (gunPivot == null) return;
+        bool found = false;
+        Bounds box = new Bounds();
+        foreach (MeshFilter filter in gunPivot.GetComponentsInChildren<MeshFilter>())
+        {
+            if (filter.sharedMesh == null) continue;
+            Bounds b = filter.sharedMesh.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f);
+                Vector3 p = gunPivot.InverseTransformPoint(filter.transform.TransformPoint(b.center + Vector3.Scale(b.extents, corner)));
+                if (found) box.Encapsulate(p); else box = new Bounds(p, Vector3.zero);
+                found = true;
+            }
+        }
+
+        hingeOnGun = Vector3.zero;
+        if (found)
+        {
+            // The barrel is the model's longest side; hinge at whichever end of it faces the camera.
+            Vector3 size = box.size;
+            int axis = size.x > size.y ? (size.x > size.z ? 0 : 2) : (size.y > size.z ? 1 : 2);
+            hingeOnGun = box.center;
+            float towardCamera = aimCamera != null ? gunPivot.InverseTransformPoint(aimCamera.transform.position)[axis] : box.min[axis];
+            hingeOnGun[axis] = towardCamera < box.center[axis] ? box.min[axis] : box.max[axis];
+
+            // The other end is the tip: the gun aims along hinge -> tip, and bullets leave from the tip.
+            Vector3 tip = box.center;
+            tip[axis] = towardCamera < box.center[axis] ? box.max[axis] : box.min[axis];
+            Vector3 barrel = (tip - hingeOnGun).normalized;
+            barrelToForward = Quaternion.Inverse(Quaternion.LookRotation(barrel, Mathf.Abs(barrel.y) > 0.99f ? Vector3.forward : Vector3.up));
+            if (muzzle != null && muzzle.IsChildOf(gunPivot)) muzzle.position = gunPivot.TransformPoint(tip);
+        }
+        hingeOnShip = transform.InverseTransformPoint(gunPivot.TransformPoint(hingeOnGun));
     }
 
     void OnDisable() => LockedTarget = null;
@@ -142,8 +187,10 @@ public class PlayerShooter : MonoBehaviour
 
         if (gunPivot != null)
         {
-            Vector3 look = AimPoint - gunPivot.position;
-            if (look.sqrMagnitude > 0.01f) gunPivot.rotation = Quaternion.LookRotation(look, transform.up);
+            Vector3 hinge = transform.TransformPoint(hingeOnShip);
+            Vector3 look = AimPoint - hinge;
+            if (look.sqrMagnitude > 0.01f) gunPivot.rotation = Quaternion.LookRotation(look, transform.up) * barrelToForward;
+            gunPivot.position += hinge - gunPivot.TransformPoint(hingeOnGun); // keep the hinge end in place
         }
 
         if (CornerMute.Contains(cursor)) return;

@@ -115,12 +115,35 @@ public class ShipDamageFlash : MonoBehaviour
             if (on)
             {
                 var mats = (Material[])originalMaterials[i].Clone();
-                for (int m = 0; m < mats.Length; m++) mats[m] = fadeMaterial;
+                for (int m = 0; m < mats.Length; m++) mats[m] = FadeCopyOf(mats[m]);
                 renderers[i].sharedMaterials = mats;
             }
             else renderers[i].sharedMaterials = originalMaterials[i];
         }
         ApplyHealthTint();
+    }
+
+    static readonly string[] CopiedTextures = { "_BaseMap", "_MainTex", "_BumpMap", "_MetallicGlossMap", "_OcclusionMap" };
+    readonly System.Collections.Generic.Dictionary<Material, Material> fadeCopies = new System.Collections.Generic.Dictionary<Material, Material>();
+
+    /// <summary>The see-through material with <paramref name="original"/>'s textures, so the ship keeps its look while faded.</summary>
+    Material FadeCopyOf(Material original)
+    {
+        if (original == null) return fadeMaterial;
+        if (fadeCopies.TryGetValue(original, out Material copy)) return copy;
+        copy = new Material(fadeMaterial) { name = original.name + " (faded)" };
+        foreach (string texture in CopiedTextures)
+            if (original.HasProperty(texture) && copy.HasProperty(texture))
+                copy.SetTexture(texture, original.GetTexture(texture));
+        if (original.HasProperty("_BumpMap") && original.GetTexture("_BumpMap") != null) copy.EnableKeyword("_NORMALMAP");
+        fadeCopies[original] = copy;
+        return copy;
+    }
+
+    void OnDestroy()
+    {
+        foreach (Material copy in fadeCopies.Values)
+            if (copy != null) Destroy(copy);
     }
 
     /// <summary>Irregular flicker: mostly dark drop-outs, the odd cyan frame, otherwise normal.</summary>
